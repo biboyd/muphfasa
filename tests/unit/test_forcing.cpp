@@ -7,11 +7,21 @@
 //   - the force-aware velocity of f = feq(rho,u0) is u0 + F/(2 rho)
 //   - one forced BGK collision changes sum_i c f by exactly F and keeps sum_i f
 //   - with F = 0 the forcing kernels are bit-identical to the plain ones
+//   - the fused pull/collide kernels (pullCollideFusedMF) with the NoForce and
+//     GuoForce policies: NoForce == GuoForce{0} bit for bit, and both match a
+//     hand-streamed reference built from the Array4 helpers (an independent
+//     code path from the GpuArray scratch the kernel uses)
 
 #include <AMReX.H>
+#include <AMReX_Arena.H>
 #include <AMReX_Array.H>
 #include <AMReX_Box.H>
+#include <AMReX_BoxArray.H>
+#include <AMReX_DistributionMapping.H>
 #include <AMReX_FArrayBox.H>
+#include <AMReX_Loop.H>
+#include <AMReX_MFIter.H>
+#include <AMReX_MultiFab.H>
 #include <AMReX_Print.H>
 
 #include "LBM/Collision.H"
@@ -19,6 +29,7 @@
 #include "LBM/LatticeDescriptor.H"
 #include "LBM/Macroscopic.H"
 
+#include <algorithm>
 #include <cmath>
 #include <random>
 
@@ -56,7 +67,7 @@ void collideArr(const amrex::Box& box,
         for (int d = 0; d < AMREX_SPACEDIM; ++d) { u[d] = vel_arr(i, j, k, d); }
         for (int n = 0; n < LatticeTag::Q; ++n) {
             f_arr(i, j, k, n) = BGK::collide(f_arr(i, j, k, n), feq_arr(i, j, k, n), omega)
-                              + guoForceTerm<LatticeTag>(n, u, F, omega);
+                              + GuoForce{F}.term<LatticeTag>(n, u, omega);
         }
     });
 }
@@ -138,7 +149,7 @@ void testLattice(const char* name, std::mt19937& rng)
         double m1[D] = {};
         double m2[D][D] = {};
         for (int n = 0; n < LatticeTag::Q; ++n) {
-            const double Fi = guoForceTerm<LatticeTag>(n, u, F, omega);
+            const double Fi = GuoForce{F}.term<LatticeTag>(n, u, omega);
             m0 += Fi;
             for (int a = 0; a < D; ++a) {
                 m1[a] += cComp<LatticeTag>(n, a) * Fi;
@@ -233,6 +244,110 @@ void testLattice(const char* name, std::mt19937& rng)
     }
 }
 
+// ── 5. Fused pull/collide kernels with the NoForce / GuoForce policies ─────────
+// The Guo term straight from the 2D/3D cell function (not through GuoForce).
+template <typename LatticeTag>
+amrex::Real guoTermRef(int n, Vec const& u, Vec const& F, amrex::Real omega)
+{
+#if (AMREX_SPACEDIM == 2)
+    return guoForceTermCell2D<LatticeTag>(n, u, F, omega);
+#else
+    return guoForceTermCell3D<LatticeTag>(n, u, F, omega);
+#endif
+}
+
+// Reference for one cell: stream by hand, then collide with the Array4-based
+// helpers (computeDensityCell, velCell, guoForceTerm). `out` gets the Q
+// post-collision populations.
+template <typename LatticeTag>
+void referenceCell(amrex::Array4<const amrex::Real> const& fin, int i, int j, int k,
+                   amrex::Real omega, bool forced, Vec const& F, amrex::Real* out)
+{
+    const amrex::Box one(amrex::IntVect(0), amrex::IntVect(0));
+    amrex::FArrayBox s(one, LatticeTag::Q);
+    auto sa = s.array();
+    for (int n = 0; n < LatticeTag::Q; ++n) {
+        sa(0, 0, 0, n) = fin(i - static_cast<int>(cComp<LatticeTag>(n, 0)),
+                             j - static_cast<int>(cComp<LatticeTag>(n, 1)),
+                             k - static_cast<int>(cComp<LatticeTag>(n, 2)), n);
+    }
+    const amrex::Array4<const amrex::Real> sc = s.const_array();
+    const amrex::Real rho = computeDensityCell<LatticeTag>(sc, 0, 0, 0);
+    const Vec u = forced ? velCell<LatticeTag>(sc, rho, F) : velCell<LatticeTag>(sc, rho);
+    for (int n = 0; n < LatticeTag::Q; ++n) {
+        amrex::Real v = BGK::collide(sa(0, 0, 0, n), feqCell<LatticeTag>(rho, u, n), omega);
+        if (forced) { v += guoTermRef<LatticeTag>(n, u, F, omega); }
+        out[n] = v;
+    }
+}
+
+template <typename LatticeTag>
+void testFused(const char* name, std::mt19937& rng)
+{
+    amrex::Print() << "  " << name << " (fused kernels)\n";
+    constexpr int D = AMREX_SPACEDIM;
+    std::uniform_real_distribution<double> uni(-1.0, 1.0);
+
+    // 2^D boxes of 2^D cells: the kernel runs once per box and its pull reads
+    // the ghost layer, which is filled with random data too (no FillBoundary).
+    amrex::BoxArray ba(amrex::Box(amrex::IntVect(0), amrex::IntVect(3)));
+    ba.maxSize(2);
+    amrex::DistributionMapping dm(ba);
+    const amrex::MFInfo info = amrex::MFInfo().SetArena(amrex::The_Pinned_Arena());
+
+    amrex::MultiFab fin(ba, dm, LatticeTag::Q, 1, info);
+    for (amrex::MFIter mfi(fin); mfi.isValid(); ++mfi) {
+        auto const& a = fin.array(mfi);
+        amrex::LoopOnCpu(mfi.fabbox(), [&] (int i, int j, int k)
+        {
+            for (int n = 0; n < LatticeTag::Q; ++n) {
+                a(i, j, k, n) = LatticeTag::weights(n) * (1.0 + 0.1 * uni(rng));
+            }
+        });
+    }
+
+    Vec F{}, zero{};
+    for (int d = 0; d < D; ++d) { F[d] = 1e-3 * (d + 1); zero[d] = 0; }
+
+    const double omegas[3] = {0.8, 1.0, 1.5};
+    for (double omega : omegas) {
+        amrex::MultiFab none(ba, dm, LatticeTag::Q, 0, info);
+        amrex::MultiFab guo0(ba, dm, LatticeTag::Q, 0, info);
+        amrex::MultiFab guoF(ba, dm, LatticeTag::Q, 0, info);
+        pullCollideFusedMF<LatticeTag, BGK>(fin, none, omega, NoForce{});
+        pullCollideFusedMF<LatticeTag, BGK>(fin, guo0, omega, GuoForce{zero});
+        pullCollideFusedMF<LatticeTag, BGK>(fin, guoF, omega, GuoForce{F});
+
+        long mismatch = 0;
+        double err_none = 0, err_guo = 0, force_effect = 0;
+        for (amrex::MFIter mfi(fin); mfi.isValid(); ++mfi) {
+            auto const& fi = fin.const_array(mfi);
+            auto const& an = none.const_array(mfi);
+            auto const& a0 = guo0.const_array(mfi);
+            auto const& af = guoF.const_array(mfi);
+            amrex::LoopOnCpu(mfi.validbox(), [&] (int i, int j, int k)
+            {
+                amrex::Real ref[LatticeTag::Q];
+                referenceCell<LatticeTag>(fi, i, j, k, omega, false, zero, ref);
+                for (int n = 0; n < LatticeTag::Q; ++n) {
+                    err_none = std::max(err_none, std::abs(double(an(i, j, k, n) - ref[n])));
+                    if (an(i, j, k, n) != a0(i, j, k, n)) { ++mismatch; }
+                }
+                referenceCell<LatticeTag>(fi, i, j, k, omega, true, F, ref);
+                for (int n = 0; n < LatticeTag::Q; ++n) {
+                    err_guo = std::max(err_guo, std::abs(double(af(i, j, k, n) - ref[n])));
+                    force_effect = std::max(force_effect, std::abs(double(af(i, j, k, n) - an(i, j, k, n))));
+                }
+            });
+        }
+        check(mismatch == 0, name, "fused NoForce == GuoForce{0} bit-identical", double(mismatch));
+        check(err_none <= 1e-13, name, "fused NoForce matches the reference", err_none);
+        check(err_guo <= 1e-13, name, "fused GuoForce{F} matches the reference", err_guo);
+        // guards against the force being silently ignored
+        check(force_effect > 1e-8, name, "fused GuoForce{F} differs from NoForce", force_effect);
+    }
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
@@ -243,10 +358,14 @@ int main(int argc, char* argv[])
         std::mt19937 rng(12345);
 #if (AMREX_SPACEDIM == 2)
         testLattice<D2Q9>("D2Q9", rng);
+        testFused<D2Q9>("D2Q9", rng);
 #else
         testLattice<D3Q15>("D3Q15", rng);
         testLattice<D3Q19>("D3Q19", rng);
         testLattice<D3Q27>("D3Q27", rng);
+        testFused<D3Q15>("D3Q15", rng);
+        testFused<D3Q19>("D3Q19", rng);
+        testFused<D3Q27>("D3Q27", rng);
 #endif
         if (g_failures == 0) {
             amrex::Print() << "All forcing tests passed.\n";
