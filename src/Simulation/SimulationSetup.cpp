@@ -134,21 +134,22 @@ void SimulationImpl<LatticeTag, CollisionModel>::advance()
 {
     BL_PROFILE("SimulationImpl::advance()");
 
-    // fused stream then collide
+    // fused stream then collide. The body-force model is a compile-time policy
+    // (NoForce / GuoForce, Collision.H), chosen once here per step.
+    auto pullCollide = [&](auto const& force) {
 #ifdef AMREX_USE_EB
-    if (m_geom_handler->hasEB()) {
-        // solid cells are skipped
-        if (m_has_forcing) {
-            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->EBFactory(), m_omega, m_force_lat);
-        } else {
-            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->EBFactory(), m_omega);
+        if (m_geom_handler->hasEB()) {
+            // solid cells are skipped
+            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->EBFactory(), m_omega, force);
+            return;
         }
-    } else
 #endif
+        pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_omega, force);
+    };
     if (m_has_forcing) {
-        pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_omega, m_force_lat);
+        pullCollide(GuoForce{m_force_lat});
     } else {
-        pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_omega);
+        pullCollide(NoForce{});
     }
 
     // swap pointers

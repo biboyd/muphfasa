@@ -11,6 +11,8 @@
 #include <AMReX_MultiFab.H>
 #include <AMReX_REAL.H>
 
+#include "Macroscopic.H"
+
 #ifdef AMREX_USE_EB
 #include <AMReX_EBCellFlag.H>
 #include <AMReX_EBFabFactory.H>
@@ -55,21 +57,67 @@ amrex::Real guoForceTermCell3D(int n,
            (cdotF + LatticeTag::cs2inv * cdotu * cdotF - udotF);
 }
 
-// Dimension-dispatching wrapper (D2Q9 has no cz, so the 2D/3D split is
-// compile-time via AMREX_SPACEDIM, as in the rest of the LBM kernels).
-template <typename LatticeTag>
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-amrex::Real guoForceTerm(int n,
-                         amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& u,
-                         amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& F,
-                         amrex::Real omega) noexcept
-{
+
+// ── Body-force policies ───────────────────────────────────────────────────
+// The fused pull/collide kernels take the force model as a compile-time
+// policy, so a force-free run compiles to exactly the force-free code
+//   velocity<LT>(f, rho)   hydrodynamic velocity from the streamed populations
+//   term<LT>(n, u, omega)  force term added to population n after relaxation
+//   kHasTerm               false: the kernels skip term() entirely (if constexpr)
+struct NoForce {
+    static constexpr bool kHasTerm = false;
+
+    template <typename LatticeTag>
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>
+    velocity(amrex::GpuArray<amrex::Real, LatticeTag::Q> const& f, amrex::Real rho) const noexcept
+    {
+#if (AMREX_SPACEDIM == 2)
+        return computeVelocityCell2D<LatticeTag>(f, rho);
+#else
+        return computeVelocityCell3D<LatticeTag>(f, rho);
+#endif
+    }
+
+    template <typename LatticeTag>
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    amrex::Real term(int, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const&, amrex::Real) const noexcept
+    {
+        return amrex::Real(0.0);
+    }
+};
+
+// Constant body force F (lattice units), Guo scheme: u = (sum c f + F/2)/rho
+// and guoForceTerm added after relaxation.
+struct GuoForce {
+    static constexpr bool kHasTerm = true;
+
+    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> F;
+
+    template <typename LatticeTag>
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>
+    velocity(amrex::GpuArray<amrex::Real, LatticeTag::Q> const& f, amrex::Real rho) const noexcept
+    {
+#if (AMREX_SPACEDIM == 2)
+        return computeVelocityCell2D<LatticeTag>(f, rho, F);
+#else
+        return computeVelocityCell3D<LatticeTag>(f, rho, F);
+#endif
+    }
+
+    template <typename LatticeTag>
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    amrex::Real term(int n, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& u, amrex::Real omega) const noexcept
+    {
 #if (AMREX_SPACEDIM == 2)
     return guoForceTermCell2D<LatticeTag>(n, u, F, omega);
 #else
     return guoForceTermCell3D<LatticeTag>(n, u, F, omega);
 #endif
-}
+
+    }
+};
 
 // ── Collision model tag types ─────────────────────────────────────────────
 struct BGK {
@@ -88,73 +136,48 @@ struct MRT {};   // multiple-relaxation-time (not yet implemented)
 // Per-tile kernel fused stream/collide: pulls (streams)
 // then computes rho, u, and f^eq per cell and immediately
 // relaxes f toward it into fstar_out_arr. rho/u/feq are local per-cell scratch,
-// not written out to MultiFabs.
-template <typename LatticeTag, typename CollisionModel>
-void pullCollideFusedArr(const amrex::Box& box,
-                    amrex::Array4<const amrex::Real> const& fstar_in_arr,
-                    amrex::Array4<amrex::Real> const& fstar_out_arr,
-                    amrex::Real omega);
-
-// Forced variant: half-force-corrected velocity (Guo scheme) and Guo
-// force term added after BGK relaxation. F is constant body force in
-// lattice units; u used for feq and guoForceTerm is (sum c f + F/2)/rho.
-template <typename LatticeTag, typename CollisionModel>
+// `Force` is a body-force policy (NoForce or GuoForce, above): 
+// it sets the velocity used for feq and the force term added
+// after relaxation.
+template <typename LatticeTag, typename CollisionModel, typename Force>
 void pullCollideFusedArr(const amrex::Box& box,
                     amrex::Array4<const amrex::Real> const& fstar_in_arr,
                     amrex::Array4<amrex::Real> const& fstar_out_arr,
                     amrex::Real omega,
-                    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& F);
+                    Force const& force);
 
 // ── MultiFab-level collision (host-side) ─────────────────────────────────
 // Full stream/collision step: Pulls from f then collides
-// w/ fused rho/u/feq/fstar computation in one MFIter pass.
-template <typename LatticeTag, typename CollisionModel>
-void pullCollideFusedMF(const amrex::MultiFab& fin_mf,
-                       amrex::MultiFab& fout_mf,
-                       amrex::Real omega);
-
-// Forced variant (body force F, lattice units).
-template <typename LatticeTag, typename CollisionModel>
+// w/ fused rho/u/feq/fstar computation in one MFIter pass, e.g.
+//   pullCollideFusedMF<LT, BGK>(fin, fout, omega, NoForce{});
+//   pullCollideFusedMF<LT, BGK>(fin, fout, omega, GuoForce{F});   // F in lattice units
+template <typename LatticeTag, typename CollisionModel, typename Force>
 void pullCollideFusedMF(const amrex::MultiFab& fin_mf,
                        amrex::MultiFab& fout_mf,
                        amrex::Real omega,
-                       amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& F);
+                       Force const& force);
 
 #ifdef AMREX_USE_EB
 // EB variants of the fused kernels. `type` is the factory's EBCellFlag Array4:
 // covered cells are solid nodes and are skipped, regular cells are fluid, and
-// singlevalued cells are solid iff vfrac <= 1/2 (ebIsSolid). Solid cells of
+// singlevalued cells are solid iff vfrac <= 1/2 (ebIsSolid EBClassify.H). Solid cells of
 // fout are not written by these kernels.
 //
-template <typename LatticeTag, typename CollisionModel>
-void pullCollideFusedArr(const amrex::Box& box,
-                    amrex::Array4<const amrex::Real> const& fstar_in_arr,
-                    amrex::Array4<amrex::Real> const& fstar_out_arr,
-                    amrex::Array4<amrex::EBCellFlag const> const& type,
-                    amrex::Array4<amrex::Real const> const& vfrac,
-                    amrex::Real omega);
-
-template <typename LatticeTag, typename CollisionModel>
+template <typename LatticeTag, typename CollisionModel, typename Force>
 void pullCollideFusedArr(const amrex::Box& box,
                     amrex::Array4<const amrex::Real> const& fstar_in_arr,
                     amrex::Array4<amrex::Real> const& fstar_out_arr,
                     amrex::Array4<amrex::EBCellFlag const> const& type,
                     amrex::Array4<amrex::Real const> const& vfrac,
                     amrex::Real omega,
-                    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& F);
+                    Force const& force);
 
-template <typename LatticeTag, typename CollisionModel>
-void pullCollideFusedMF(const amrex::MultiFab& fin_mf,
-                       amrex::MultiFab& fout_mf,
-                       const amrex::EBFArrayBoxFactory& factory,
-                       amrex::Real omega);
-
-template <typename LatticeTag, typename CollisionModel>
+template <typename LatticeTag, typename CollisionModel, typename Force>
 void pullCollideFusedMF(const amrex::MultiFab& fin_mf,
                        amrex::MultiFab& fout_mf,
                        const amrex::EBFArrayBoxFactory& factory,
                        amrex::Real omega,
-                       amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& F);
+                       Force const& force);
 #endif // AMREX_USE_EB
 
 } // namespace muphfasa

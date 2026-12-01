@@ -127,9 +127,9 @@ amrex::GpuArray<amrex::Real, 3> computeVelocityCell3D(amrex::GpuArray<amrex::Rea
 }
 
 // Forcing variants (Guo scheme): hydrodynamic velocity is the first moment
-// plus half the body force, u = (sum c f + F/2) / rho. Separate overloads
-// (not a default F = 0) so the force-free kernels above are untouched and pay
-// nothing for forcing; see SimulationImpl::advance().
+// plus half the body force, u = (sum c f + F/2) / rho. Separate overloads.
+// the fused kernels select them through the NoForce /
+// GuoForce policies (Collision.H).
 template <typename LatticeTag>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 amrex::GpuArray<amrex::Real, 2> computeVelocityCell2D(amrex::Array4<const amrex::Real> const& f_arr,
