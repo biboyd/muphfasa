@@ -218,10 +218,26 @@ void SimulationImpl<LatticeTag, CollisionModel>::writeOutput(int step)
 
         if (plot_due) {
             const std::string fname = plotfileName(m_params.plotfilePrefix(), step);
-            writeMacroPlotfile(fname, m_rho, m_vel, m_geom, t_phys, step);
+#ifdef AMREX_USE_EB
+            if (m_geom_handler->hasEB()) {
+                writeMacroPlotfile(fname, m_rho, m_vel, m_geom, t_phys, step,
+                                   m_geom_handler->EBFactory());
+            } else
+#endif
+            {
+                writeMacroPlotfile(fname, m_rho, m_vel, m_geom, t_phys, step);
+            }
         }
         if (insitu_due) {
-            m_insitu.execute(m_rho, m_vel, m_geom, t_phys, step);
+#ifdef AMREX_USE_EB
+            if (m_geom_handler->hasEB()) {
+                m_insitu.execute(m_rho, m_vel, m_geom, t_phys, step,
+                                 m_geom_handler->EBFactory());
+            } else
+#endif
+            {
+                m_insitu.execute(m_rho, m_vel, m_geom, t_phys, step);
+            }
         }
     }
 

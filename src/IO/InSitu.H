@@ -12,9 +12,14 @@
 #ifndef MUPHFASA_INSITU_H
 #define MUPHFASA_INSITU_H
 
+#include <AMReX_Config.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_REAL.H>
+
+#ifdef AMREX_USE_EB
+#include <AMReX_EBFabFactory.H>
+#endif
 
 #include <memory>
 #include <string>
@@ -48,6 +53,25 @@ public:
                  const amrex::Geometry& geom,
                  amrex::Real            t_phys,
                  int                    step);
+
+#ifdef AMREX_USE_EB
+    // EB-aware overload: also publishes "volfrac" (1 = regular fluid,
+    // 0 = covered solid, (0,1) = cut) so Ascent actions can hide solid
+    // with a threshold, e.g.
+    //   - action: add_filter
+    //     filters:
+    //       f1:
+    //         type: threshold
+    //         params:
+    //           field: volfrac
+    //           min_value: 0.5
+    void execute(const amrex::MultiFab&       rho_phys,
+                 const amrex::MultiFab&       vel_phys,
+                 const amrex::Geometry&       geom,
+                 amrex::Real                  t_phys,
+                 int                          step,
+                 const amrex::EBFArrayBoxFactory& eb_factory);
+#endif
 
 private:
     struct Impl;
