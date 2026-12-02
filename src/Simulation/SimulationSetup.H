@@ -124,7 +124,6 @@ private:
     void fillGhostCells();
     void fillMacroGhostCells();
     void buildBCManager();
-    void reportStageTiming(int step) const;
 };
 
 } // namespace muphfasa
