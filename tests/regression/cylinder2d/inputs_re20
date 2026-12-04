@@ -18,12 +18,13 @@ sim.stop_time      = -1.0
 lbm.lattice_type   = D2Q9
 lbm.tau            = 0.6
 
-# ref_length spans the cells of the longest direction (the channel length);
-# Re here is Um * ref_length / nu = 0.3 * 2.2 / 1e-3.
-units.ref_length   = 2.2
-units.ref_velocity = 0.3
+# ref_length is the cylinder diameter D; ref_velocity is the mean inflow
+# velocity (2/3 of the parabolic peak Um=0.3), so units.Re is the
+# physical Re = U_mean*D/nu = 0.2*0.1/1e-3 = 20 (no scaling hack).
+units.ref_length   = 0.1       # cylinder diameter D
+units.ref_velocity = 0.2       # mean inflow velocity (U_mean = 2/3*Um)
 units.ref_density  = 1.0
-units.Re           = 660.0
+units.Re           = 20.0
 
 bc.lo_type = InflowParabolic NoSlip
 bc.hi_type = PressureOutlet  NoSlip

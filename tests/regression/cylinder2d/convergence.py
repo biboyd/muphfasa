@@ -137,13 +137,22 @@ def run_one(D: int, args, solver_exe: Path, inputs: Path, base_overrides: list) 
     radius = input_float(inputs, "eb.radius", base_overrides)
     cx = float(input_value(inputs, "eb.center", base_overrides)[0])
     Dphys = 2.0 * radius
-    # units.Re = U_ref * Lx / nu with U_ref the inflow peak (bc.lox_Uin); U_mean = 2/3 of it
-    Re_peak_D = input_float(inputs, "units.Re", base_overrides) * Dphys / Lx
+    # Derive the physical flow Re_D from the UnitConverter reference
+    # (handles both the old Lx-scaled hack and the corrected D-scaled inputs).
+    Re_ref = input_float(inputs, "units.Re", base_overrides)
+    L_ref = input_float(inputs, "units.ref_length", base_overrides)
+    U_ref = input_float(inputs, "units.ref_velocity", base_overrides)
+    U_peak_phys = float(input_value(inputs, "bc.lox_Uin", base_overrides)[0])
+    # parabolic inflow: mean is 2/3 of peak, otherwise mean == peak
+    is_parabolic = "Parabolic" in "".join(input_value(inputs, "bc.lo_type", base_overrides))
+    U_mean_phys = (2.0 / 3.0 * U_peak_phys) if is_parabolic else U_peak_phys
+    Re_flow_D = Re_ref * Dphys / L_ref * (U_mean_phys / U_ref)
+    Re_peak_D = Re_flow_D * (U_peak_phys / U_mean_phys)
     Nx, Ny = round(Lx / Dphys * D), round(Ly / Dphys * D)
     if abs(Nx * Dphys / D - Lx) > 1e-9 * Lx or abs(Ny * Dphys / D - Ly) > 1e-9 * Ly:
         raise ValueError(f"D = {D} does not give a whole number of cells for the {Lx} x {Ly} domain")
     u_peak = (tau - 0.5) * CS2 * Re_peak_D / D
-    u_mean = 2.0 / 3.0 * u_peak
+    u_mean = (tau - 0.5) * CS2 * Re_flow_D / D
     steps = max(1, math.ceil(args.conv_times * D / u_mean))
     sample_int = max(1, steps // args.samples)
 

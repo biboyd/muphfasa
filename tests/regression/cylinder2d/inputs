@@ -14,10 +14,10 @@ sim.stop_time      = -1.0
 lbm.lattice_type   = D2Q9
 lbm.tau            = 0.56
 
-units.ref_length   = 20.0      # the domain length (UnitConverter takes it to span the cells of the longest direction)
-units.ref_velocity = 1.0
+units.ref_length   = 1.0       # cylinder diameter D (so units.Re is the physical Re_D = U*D/nu = 100)
+units.ref_velocity = 1.0        # uniform inflow velocity
 units.ref_density  = 1.0
-units.Re           = 2000.0      # based on ref_length: Re_D * 20 / D = 100 * 20
+units.Re           = 100.0
 
 bc.lo_type = Inflow         Periodic
 bc.hi_type = PressureOutlet Periodic

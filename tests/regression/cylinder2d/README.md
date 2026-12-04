@@ -25,8 +25,8 @@ High-Performance Computers II*, Notes on Numerical Fluid Mechanics 52 (1996) 547
   the wake is not symmetric and `C_L != 0`; `test.symmetric = 0` switches off the symmetry checks);
 - `bc.lo_type = InflowParabolic NoSlip`: `U(0,y) = 4 Um y (H - y) / H^2`, `Um = bc.lox_Uin = 0.3 m/s`
   (mean `0.2 m/s`); `bc.hi_type = PressureOutlet NoSlip`; no-slip channel walls;
-- `nu = 1e-3 m^2/s`, `rho = 1`, so `Re = U_mean D / nu = 20`. `units.ref_length` is the channel length
-  (the unit converter takes it to span the cells of the longest direction) and `units.Re = Um * 2.2 / nu = 660`;
+- `nu = 1e-3 m^2/s`, `rho = 1`, so `Re = U_mean D / nu = 20`. `units.ref_length = D = 0.1 m`
+  and `units.ref_velocity = U_mean = 0.2 m/s` (parabolic peak `Um = bc.lox_Uin = 0.3 m/s`), so `units.Re = 20` directly;
 - reference intervals (Table 3 of the paper): `C_D` 5.57 - 5.59, `C_L` 0.0104 - 0.0110,
   `L_r = x_r - 0.25 m` 0.0842 - 0.0852 m (0.842 - 0.852 `D`), `L_r` measured on the line `y = 0.2 m`.
 
@@ -77,7 +77,7 @@ profile difference is reported but is not a usable order metric here (samples ne
 Lengths are physical with the cylinder diameter `D = 1`; the channel is `20 D x 8 D` (blockage `D/Ly = 1/8`), the
 cylinder is `6 D` from the inlet, `0.01 D` off the midline to break mirror symmetry so shedding starts promptly.
 Uniform `Inflow` at x-lo, `PressureOutlet` at x-hi, periodic in y. `lbm.tau` is pinned, so `u_lat = Re_D nu_lat / D_lat`;
-`units.ref_length` is the domain length (20) and `units.Re = Re_D * 20 / D = 2000`. 640 x 256 cells (`D` = 32),
+`units.ref_length = D = 1` and `units.Re = Re_D = 100`. 640 x 256 cells (`D` = 32),
 `tau = 0.56`, `u_lat = 0.0625`, 100000 steps (~20 min), 802 solid cells / 132 boundary cells / 308 wall links.
 Output: 11 plotfiles (every 10000 steps) and the step-0 checkpoint.
 
