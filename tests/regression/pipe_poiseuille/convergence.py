@@ -79,7 +79,7 @@ def run_one(n: int, dim: int, tau: float, time_factor: float, exe: Path,
         f"lbm.tau={tau}",
         f"sim.max_step={steps}",
         f"forcing.accel={accel_str}",
-        "amr.plot_int=0",   # <= 0 disables plotfiles and checkpoints: no output files
+        f"amr.plot_int={steps-1}",   # plot last one
         "amr.chk_int=0",
         "test.max_rel_err=1e9", "test.l2_rel_err=1e9", "test.max_transverse=1e9",
         "test.flow_rel_err=1e9", "test.steady_tol=1e9",

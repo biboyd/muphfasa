@@ -24,8 +24,8 @@ lbm.lattice_type = D3Q19
 lbm.tau          = 0.8         # nu_lat = 0.1
 
 # ref_length = 1 spans N_ref = 20 cells -> dx = 0.05, dt = 0.005, u_lat = 0.1.
-units.ref_length    = 1.0
-units.ref_velocity  = 1.0
+units.ref_length    = 0.8
+units.ref_velocity  = 1.25
 units.ref_density   = 1.0
 units.Re            = 20.0
 
