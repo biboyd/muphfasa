@@ -7,7 +7,8 @@
 #include <AMReX_Print.H>
 #include <AMReX_Array.H>
 #include <AMReX_BLassert.H>
-#include <AMReX_Math.H>
+
+#include <cmath>
 
 namespace muphfasa {
 
@@ -148,14 +149,14 @@ void UnitConverter::setGridResolution(std::vector<int> Ncells,
 
     // check lattice is square
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            amrex::Math::abs(gridRes[0] - gridRes[1]) < kConsistencyTol,
+            std::abs(gridRes[0] - gridRes[1]) < kConsistencyTol,
                                 "Lattice must be sqaure (Lx/Nx == Ly/Ny)");
 #if (AMREX_SPACEDIM == 3)
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            amrex::Math::abs(gridRes[0] - gridRes[2]) < kConsistencyTol,
+            std::abs(gridRes[0] - gridRes[2]) < kConsistencyTol,
                                 "Lattice must be sqaure (Lx/Nx == Lz/Nz)");
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE(
-            amrex::Math::abs(gridRes[1] - gridRes[2]) < kConsistencyTol,
+            std::abs(gridRes[1] - gridRes[2]) < kConsistencyTol,
                                 "Lattice must be sqaure (Ly/Ny == Lz/Nz)");
 #endif
 
@@ -199,7 +200,7 @@ void UnitConverter::toPhysicalVelocity(amrex::MultiFab& vel) const noexcept
 
 amrex::Real UnitConverter::machNumber() const noexcept
 {
-    return m_u_lat / amrex::Math::sqrt(m_cs2);
+    return m_u_lat / std::sqrt(m_cs2);
 }
 
 } // namespace muphfasa
