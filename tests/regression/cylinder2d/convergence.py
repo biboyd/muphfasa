@@ -276,41 +276,27 @@ def print_tables(rows: list, extrap: dict) -> None:
             print(f"  {LABELS[q]:>6}: extrapolated {v:.5f}")
 
 
-def plot_convergence(rows: list, extrap: dict, path: Path) -> None:
+def plot_convergence(rows: list, extrap: dict, path: Path, check=['cd']) -> None:
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    fig, (a_self, a_val) = plt.subplots(1, 2, figsize=(12, 4.8))
-    if len(rows) >= 2:
-        dx_c = [p["dx"] for p in rows[:-1]]
-        d0 = None
-        for q in QUANTITIES:
-            vals = [r[f"d_{q}"] for r in rows[1:]]
-            a_self.loglog(dx_c, vals, "o-", label=LABELS[q])
-            d0 = d0 or (dx_c[0], vals[0])
-        a_self.loglog(dx_c, [d0[1] * (d / d0[0]) ** 2 for d in dx_c], "k--", label="2nd-order reference")
-        a_self.invert_xaxis()
-    a_self.set_xlabel("coarse-grid dx of the pair  [m]")
-    a_self.set_ylabel("|q(D/dx) - q(D/(2dx))|")
-    a_self.set_title("self-convergence")
-    a_self.legend(fontsize=8)
-    a_self.grid(True, which="both", ls=":")
+    fig,  a_val = plt.subplots(1, 1, figsize=(6, 4.8))
 
     dx = [r["dx"] for r in rows]
-    for q, c in (("cd", "C0"), ("cl", "C1"), ("lr", "C2")):
-        lo, hi = BENCHMARK[q]
-        mid = 0.5 * (lo + hi)
-        a_val.loglog(dx, [max(abs(r[q] - mid) / mid, 1e-6) for r in rows], "o-", color=c,
+    q, c = (check[0], "C0")
+    lo, hi = BENCHMARK[q]
+    mid = 0.5 * (lo + hi)
+    a_val.loglog(dx, [max(abs(r[q] - mid) / mid, 1e-6) for r in rows], "o-", color=c,
                      label=f"{LABELS[q]} vs benchmark midpoint {mid:g}")
-        a_val.axhline(0.5 * (hi - lo) / mid, color=c, ls=":", lw=1)
     if rows:
         e0 = max(abs(rows[0]["cd"] - 5.58) / 5.58, 1e-6)
-        a_val.loglog(dx, [e0 * (d / dx[0]) ** 2 for d in dx], "k--", label="2nd-order reference")
+        a_val.loglog(dx, [e0 * (d / dx[0])  for d in dx], "k--", alpha=0.6, label="2nd-order reference")
+        a_val.loglog(dx, [e0 * (d / dx[0]) ** 2 for d in dx], "k:", alpha=0.6, label="2nd-order reference")
     a_val.invert_xaxis()
-    a_val.set_xlabel("dx  [m]")
-    a_val.set_ylabel("relative distance to the benchmark (dotted: half interval)")
-    a_val.set_title("Schafer & Turek 2D-1")
+    a_val.set_xlabel("dx [m]")
+    a_val.set_ylabel("relative diff from benchmark")
+    a_val.set_title("Converge to Schafer & Turek Benchmark")
     a_val.legend(fontsize=8)
     a_val.grid(True, which="both", ls=":")
     fig.tight_layout()
