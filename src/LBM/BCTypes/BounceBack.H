@@ -72,7 +72,7 @@ struct BounceBack
         amrex::Real cdotu = AMREX_D_TERM(LatticeTag::cx(opp_n) * U[0],
                                         + LatticeTag::cy(opp_n) * U[1],
                                         + LatticeTag::cz(opp_n) * U[2]);
-        return -2. * rho * LatticeTag::weights(opp_n) * cdotu * LatticeTag::cs2inv;
+        return -amrex::Real(2.0) * rho * LatticeTag::weights(opp_n) * cdotu * LatticeTag::cs2inv;
     }
 };
 

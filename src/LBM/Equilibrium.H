@@ -35,9 +35,9 @@ amrex::Real computeEquilibriumCell2D(const amrex::Real rho,
     const amrex::Real cdotu = LatticeTag::cx(n) * u[0] + LatticeTag::cy(n) * u[1];
 
     return LatticeTag::weights(n) * rho *
-           (1 + LatticeTag::cs2inv * cdotu
-              + 0.5 * LatticeTag::cs2inv * LatticeTag::cs2inv * cdotu * cdotu
-              - 0.5 * LatticeTag::cs2inv * u_sq);
+           (amrex::Real(1.0) + LatticeTag::cs2inv * cdotu
+              + amrex::Real(0.5) * LatticeTag::cs2inv * LatticeTag::cs2inv * cdotu * cdotu
+              - amrex::Real(0.5) * LatticeTag::cs2inv * u_sq);
 }
 
 template <typename LatticeTag>
@@ -51,9 +51,9 @@ amrex::Real computeEquilibriumCell3D(const amrex::Real rho,
                              + LatticeTag::cz(n) * u[2];
 
     return LatticeTag::weights(n) * rho *
-           (1 + LatticeTag::cs2inv * cdotu
-              + 0.5 * LatticeTag::cs2inv * LatticeTag::cs2inv * cdotu * cdotu
-              - 0.5 * LatticeTag::cs2inv * u_sq);
+           (amrex::Real(1.0) + LatticeTag::cs2inv * cdotu
+              + amrex::Real(0.5) * LatticeTag::cs2inv * LatticeTag::cs2inv * cdotu * cdotu
+              - amrex::Real(0.5) * LatticeTag::cs2inv * u_sq);
 }
 
 // ── array-level kernel ─────────────────────────────────────────────────

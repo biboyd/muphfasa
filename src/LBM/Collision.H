@@ -125,8 +125,8 @@ struct BGK {
     static amrex::Real collide(const amrex::Real f,
                                const amrex::Real feq,
                                const amrex::Real omega) noexcept
-    {                           
-        return (1 - omega) * f + omega * feq;
+    {
+        return (amrex::Real(1.0) - omega) * f + omega * feq;
     }
 };   // single-relaxation-time
 struct TRT {};   // two-relaxation-time     (not yet implemented)
