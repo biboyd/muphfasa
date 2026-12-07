@@ -51,10 +51,12 @@ amr.check_file      = chk
 
 # main.cpp; tolerances ~3x the measured errors (see README.md).
 # Measured (bouzidi, 4500 steps): max_rel 1.04e-2, l2 1.04e-2, trans 3.0e-4,
-# flow 1.17e-2, drift 1.3e-4. Command-line overrides work too, e.g.
-# eb.wall_model=halfway.
+# flow 1.17e-2, drift 1.3e-4, max_slip 5.5e-2, rms_slip 1.8e-2.
+# Command-line overrides work too, e.g. eb.wall_model=halfway.
 test.max_rel_err    = 3.0e-2
 test.l2_rel_err     = 3.0e-2
 test.max_transverse = 1.0e-3
 test.flow_rel_err   = 3.5e-2
 test.steady_tol     = 5.0e-4
+test.max_slip       = 1.7e-1
+test.rms_slip       = 6.0e-2

@@ -42,6 +42,8 @@ machine-readable `RESULT ...` line:
 - `test.flow_rel_err` — |sum u_x - sum u_a| / |sum u_a| over the same fluid nodes
 - `test.steady_tol` — drift of the mean u_x between the last two quarters of the
   sampled history, relative to U_max (steady-state check)
+- `test.max_slip` — max wall slip |u_wall|/U_max, extrapolated to the *physical* wall `u_wall=(1+q)u_x - q u_x2`
+- `test.rms_slip` — rms wall slip over all EB wall links
 
 Tolerances in `inputs`/`inputs3d` are ~3x the measured values below.
 

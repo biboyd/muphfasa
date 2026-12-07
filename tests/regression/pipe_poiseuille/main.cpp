@@ -19,8 +19,12 @@
 //   L2 error  sqrt(sum (u_x-u_a)^2 / sum u_a^2)               (test.l2_rel_err)
 //   max transverse velocity / U_max                          (test.max_transverse)
 //   flow-rate error |sum u_x - sum u_a| / |sum u_a|           (test.flow_rel_err)
+//   max wall slip |u_wall|/U_max from EB wall links          (test.max_slip)
+//   rms wall slip |u_wall|/U_max                              (test.rms_slip)
 // Steady state is checked through the drift of the mean u_x between the last
 // two quarters of the sampled history, relative to U_max    (test.steady_tol).
+// Wall slip is extrapolated to the *physical* wall (true q, not halfway's
+// q=1/2) via u_wall=(1+q)u_x - q u_x2, so halfway shows larger slip.
 // Prints PASS/FAIL per check (and a machine-readable RESULT line) and exits
 // nonzero on any failure.
 
@@ -130,6 +134,136 @@ Stats measure(const amrex::MultiFab& vel, const amrex::EBFArrayBoxFactory& facto
     return st;
 }
 
+struct SlipStats {
+    Real max_slip = 0; // max |u_wall| / U_max
+    Real rms_slip = 0; // rms |u_wall| / U_max
+};
+
+// No-slip check: for each EB wall link x -> s = x + c, compute the
+// *true* wall distance q_true from the analytic geometry (plane y=a/b in
+// 2-D, cylinder R in 3-D) and extrapolate fluid velocity to the wall:
+//   u_wall = (1+q_true) u_x - q_true u_x2   where x2 = x - c.
+// Exact Poiseuille has u_wall=0, so |u_wall|/Umax is slip.  Using q_true
+// (not qval's q=1/2 for halfway) measures slip at the physical wall, so
+// halfway's mis-placed wall shows larger slip than Bouzidi.
+SlipStats measureSlip(const amrex::MultiFab& vel,
+                      const amrex::EBFArrayBoxFactory& factory,
+                      const amrex::MultiCutFab& qval,
+                      amrex::Real to_lat,
+                      amrex::Real umax,
+                      const Analytic& an)
+{
+    const auto& vfrac = factory.getVolFrac();
+    const int Q = qval.nComp();
+    const int D2Q9_cx[9] = {0, 1, 0,-1, 0, 1,-1,-1, 1};
+    const int D2Q9_cy[9] = {0, 0, 1, 0,-1, 1, 1,-1,-1};
+    const int D3Q15_cx[15]={0, 1,-1, 0, 0, 0, 0, 1,-1, 1,-1, 1,-1,-1, 1};
+    const int D3Q15_cy[15]={0, 0, 0, 1,-1, 0, 0, 1,-1, 1,-1,-1, 1, 1,-1};
+    const int D3Q15_cz[15]={0, 0, 0, 0, 0, 1,-1, 1,-1,-1, 1, 1,-1, 1,-1};
+    const int D3Q19_cx[19]={0, 1,-1, 0, 0, 0, 0, 1,-1, 1,-1, 0, 0, 1,-1, 1,-1, 0, 0};
+    const int D3Q19_cy[19]={0, 0, 0, 1,-1, 0, 0, 1,-1, 0, 0, 1,-1,-1, 1, 0, 0, 1,-1};
+    const int D3Q19_cz[19]={0, 0, 0, 0, 0, 1,-1, 0, 0, 1,-1, 1,-1, 0, 0,-1, 1,-1, 1};
+    const int D3Q27_cx[27]={0, 1,-1, 0, 0, 0, 0, 1,-1, 1,-1, 0, 0, 1,-1, 1,-1, 0, 0, 1,-1, 1,-1, 1,-1,-1, 1};
+    const int D3Q27_cy[27]={0, 0, 0, 1,-1, 0, 0, 1,-1, 0, 0, 1,-1,-1, 1, 0, 0, 1,-1, 1,-1, 1,-1,-1, 1, 1,-1};
+    const int D3Q27_cz[27]={0, 0, 0, 0, 0, 1,-1, 0, 0, 1,-1, 1,-1, 0, 0,-1, 1,-1, 1, 1,-1,-1, 1, 1,-1, 1,-1};
+
+    const auto vel_arrs  = vel.const_arrays();
+    const auto qval_arrs = qval.const_arrays();
+    const auto vf_arrs   = vfrac.const_arrays();
+    using namespace amrex;
+    const auto r = ParReduce(TypeList<ReduceOpMax, ReduceOpSum, ReduceOpSum>{},
+                             TypeList<Real, Real, Real>{},
+                             vel, IntVect(0),
+        [=] AMREX_GPU_DEVICE(int b, int i, int j, int k) noexcept -> GpuTuple<Real, Real, Real> {
+            if (qval_arrs[b](i,j,k,0) <= Real(0)) return {Real(0), Real(0), Real(0)};
+            Real local_max = Real(0);
+            Real local_sum2 = Real(0);
+            Real local_cnt = Real(0);
+            const bool solid_here = ebIsSolid(vf_arrs[b](i,j,k));
+            for (int n=1; n<Q; ++n) {
+                Real q_stored = qval_arrs[b](i,j,k,n);
+                if (q_stored < Real(0)) continue;
+                int cx=0, cy=0, cz=0;
+                if (Q==9) { cx=D2Q9_cx[n]; cy=D2Q9_cy[n]; }
+                else if (Q==15) { cx=D3Q15_cx[n]; cy=D3Q15_cy[n]; cz=D3Q15_cz[n]; }
+                else if (Q==19) { cx=D3Q19_cx[n]; cy=D3Q19_cy[n]; cz=D3Q19_cz[n]; }
+                else if (Q==27) { cx=D3Q27_cx[n]; cy=D3Q27_cy[n]; cz=D3Q27_cz[n]; }
+                else continue;
+                amrex::IntVect iv(AMREX_D_DECL(i,j,k));
+                amrex::IntVect c(AMREX_D_DECL(cx,cy,cz));
+                amrex::IntVect x = solid_here ? iv - c : iv;
+                amrex::IntVect x2 = x - c;
+                if (ebIsSolid(vf_arrs[b](x[0],x[1],x[2]))) continue;
+                if (ebIsSolid(vf_arrs[b](x2[0],x2[1],x2[2]))) continue;
+                // true wall distance q_true from x towards s along c
+                Real q_true = Real(0.5); // fallback
+#if (AMREX_SPACEDIM == 2)
+                // planar walls at y=a and y=b, index units, cell centre at j+0.5
+                // wall is crossed only if cy !=0
+                if (cy != 0) {
+                    Real y_x = Real(x[1]) + Real(0.5);
+                    Real wall = (cy > 0) ? an.b : an.a;
+                    q_true = (wall - y_x) / Real(cy);
+                    if (q_true < Real(0) || q_true > Real(1)) continue;
+                } else {
+                    continue; // link parallel to wall never crosses
+                }
+#else
+                // cylinder along x: (y-cy)^2 + (z-cz)^2 = R^2, solve for t in x + t*c
+                {
+                    Real yx = Real(x[1]) + Real(0.5);
+                    Real zx = Real(x[2]) + Real(0.5);
+                    Real yc = an.cy;
+                    Real zc = an.cz;
+                    Real R = an.R;
+                    // ignore links with no y/z component (along x) - never cross
+                    if (cy==0 && cz==0) continue;
+                    Real ay = Real(cy);
+                    Real az = Real(cz);
+                    Real dy = yx - yc;
+                    Real dz = zx - zc;
+                    Real A = ay*ay + az*az;
+                    Real B = Real(2)*(ay*dy + az*dz);
+                    Real C = dy*dy + dz*dz - R*R;
+                    Real disc = B*B - Real(4)*A*C;
+                    if (disc < Real(0) || A == Real(0)) continue;
+                    Real sq = std::sqrt(disc);
+                    Real t1 = (-B - sq) / (Real(2)*A);
+                    Real t2 = (-B + sq) / (Real(2)*A);
+                    // inside (t=0) r<R => C<0, outside (t=1) r>R => A+B+C>0, so root in (0,1)
+                    Real t = Real(-1);
+                    if (t1 > Real(0) && t1 < Real(1)) t = t1;
+                    else if (t2 > Real(0) && t2 < Real(1)) t = t2;
+                    else continue;
+                    q_true = t;
+                }
+#endif
+                Real mag2 = Real(0);
+                for (int d=0; d<AMREX_SPACEDIM; ++d) {
+                    Real ux  = to_lat * vel_arrs[b](x[0],x[1],x[2],d);
+                    Real ux2 = to_lat * vel_arrs[b](x2[0],x2[1],x2[2],d);
+                    Real uw = (Real(1)+q_true)*ux - q_true*ux2;
+                    mag2 += uw*uw;
+                }
+                Real slip = std::sqrt(mag2) / umax;
+                local_max = amrex::max(local_max, slip);
+                local_sum2 += slip*slip;
+                local_cnt += Real(1);
+            }
+            return {local_max, local_sum2, local_cnt};
+        });
+    Real max_slip = amrex::get<0>(r);
+    Real sum2 = amrex::get<1>(r);
+    Real cnt  = amrex::get<2>(r);
+    amrex::ParallelDescriptor::ReduceRealMax(max_slip);
+    amrex::ParallelDescriptor::ReduceRealSum(sum2);
+    amrex::ParallelDescriptor::ReduceRealSum(cnt);
+    SlipStats st;
+    st.max_slip = max_slip;
+    st.rms_slip = (cnt > Real(0)) ? std::sqrt(sum2 / cnt) : Real(0);
+    return st;
+}
+
 bool report(const char* name, bool ok, const std::string& detail)
 {
     amrex::Print() << (ok ? "PASS  " : "FAIL  ") << name << ": " << detail << "\n";
@@ -165,28 +299,28 @@ int main(int argc, char* argv[])
         // EB geometry (physical units) -> index units
         Analytic an;
 #if (AMREX_SPACEDIM == 2)
+        Real wall_lo_phys = 0, wall_hi_phys = 0;
         {
-            Real wall_lo = 0, wall_hi = 0;
             amrex::ParmParse pp("eb");
-            pp.get("wall_lo", wall_lo);
-            pp.get("wall_hi", wall_hi);
-            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(wall_lo < wall_hi,
+            pp.get("wall_lo", wall_lo_phys);
+            pp.get("wall_hi", wall_hi_phys);
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(wall_lo_phys < wall_hi_phys,
                 "test_pipe_poiseuille: eb.wall_lo < eb.wall_hi required");
-            an.a = (wall_lo - plo[1]) / dx;
-            an.b = (wall_hi - plo[1]) / dx;
+            an.a = (wall_lo_phys - plo[1]) / dx;
+            an.b = (wall_hi_phys - plo[1]) / dx;
         }
 #else
+        Real radius_phys = 0;
+        std::vector<Real> center_phys;
         {
-            Real radius = 0;
-            std::vector<Real> center;
             amrex::ParmParse pp("eb");
-            pp.get("radius", radius);
-            pp.getarr("center", center);
-            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(static_cast<int>(center.size()) == AMREX_SPACEDIM,
+            pp.get("radius", radius_phys);
+            pp.getarr("center", center_phys);
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(static_cast<int>(center_phys.size()) == AMREX_SPACEDIM,
                 "test_pipe_poiseuille: eb.center needs AMREX_SPACEDIM entries");
-            an.R  = radius / dx;
-            an.cy = (center[1] - plo[1]) / dx;
-            an.cz = (center[2] - plo[2]) / dx;
+            an.R  = radius_phys / dx;
+            an.cy = (center_phys[1] - plo[1]) / dx;
+            an.cz = (center_phys[2] - plo[2]) / dx;
         }
 #endif
 
@@ -219,6 +353,7 @@ int main(int argc, char* argv[])
 
         Real max_rel_err = Real(1e-2), l2_rel_err = Real(1e-2);
         Real max_transverse = Real(1e-6), flow_rel_err = Real(1e-2), steady_tol = Real(1e-4);
+        Real max_slip = Real(1.0), rms_slip = Real(1.0);
         int sample_int = 0;
         {
             amrex::ParmParse pp("test");
@@ -227,6 +362,8 @@ int main(int argc, char* argv[])
             pp.query("max_transverse", max_transverse);
             pp.query("flow_rel_err", flow_rel_err);
             pp.query("steady_tol", steady_tol);
+            pp.query("max_slip", max_slip);
+            pp.query("rms_slip", rms_slip);
             pp.query("sample_int", sample_int);
         }
         const int max_step = params.maxStep();
@@ -254,6 +391,7 @@ int main(int argc, char* argv[])
         // ── final measurements and checks ───────────────────────────────────
         sim->updateMacroscopic(max_step, /*phys=*/true);
         const Stats st = measure(sim->vel(), factory, an, to_lat);
+        const SlipStats slip = measureSlip(sim->vel(), factory, sim->qval(), to_lat, an.umax, an);
 
         // drift of the probe between the last two quarters of the history
         Real drift = Real(0);
@@ -273,12 +411,16 @@ int main(int argc, char* argv[])
                        << "L2 rel error        = " << st.l2_err << " (tol " << l2_rel_err << ")\n"
                        << "max transverse/U_max = " << trans_rel << " (tol " << max_transverse << ")\n"
                        << "flow-rate rel error  = " << st.flow_err << " (tol " << flow_rel_err << ")\n"
-                       << "steady-state drift   = " << drift << " (tol " << steady_tol << ")\n";
+                       << "steady-state drift   = " << drift << " (tol " << steady_tol << ")\n"
+                       << "max wall slip/U_max  = " << slip.max_slip << " (tol " << max_slip << ")\n"
+                       << "rms wall slip/U_max  = " << slip.rms_slip << " (tol " << rms_slip << ")\n";
         amrex::Print() << "RESULT max_rel_err=" << max_rel
                        << " l2_rel_err=" << st.l2_err
                        << " max_transverse=" << trans_rel
                        << " flow_rel_err=" << st.flow_err
-                       << " steady_drift=" << drift << "\n";
+                       << " steady_drift=" << drift
+                       << " max_slip=" << slip.max_slip
+                       << " rms_slip=" << slip.rms_slip << "\n";
 
         bool ok = true;
         ok &= report("profile max error", max_rel < max_rel_err,
@@ -291,6 +433,10 @@ int main(int argc, char* argv[])
                      fmt("|sum u_x - sum u_a|/sum u_a = %.3e (tol %.1e)", st.flow_err, flow_rel_err));
         ok &= report("steady state", drift < steady_tol,
                      fmt("probe drift over last quarters = %.3e of U_max (tol %.1e)", drift, steady_tol));
+        ok &= report("wall slip (max)", slip.max_slip < max_slip,
+                     fmt("max |u_wall|/U_max = %.3e (tol %.1e)", slip.max_slip, max_slip));
+        ok &= report("wall slip (rms)", slip.rms_slip < rms_slip,
+                     fmt("rms |u_wall|/U_max = %.3e (tol %.1e)", slip.rms_slip, rms_slip));
 
         amrex::Print() << (ok ? "pipe_poiseuille PASSED\n" : "pipe_poiseuille FAILED\n");
         status = ok ? 0 : 1;
