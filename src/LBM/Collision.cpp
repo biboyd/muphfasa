@@ -32,12 +32,8 @@ void pullCollideFusedCell(int i, int j, int k,
                           amrex::Real omega,
                           Force const& force) noexcept
 {
-    // scratch array
-    amrex::GpuArray<amrex::Real, LatticeTag::Q> f;
     // stream f*_in --> f (scratch)
-    for (int n=0; n < LatticeTag::Q; ++n){
-        f[n] = streamCell<LatticeTag>(fstar_in_arr, i, j, k, n);
-    }
+    const auto f = pullCell<LatticeTag>(fstar_in_arr, i, j, k);
 
     // calc rho
     const amrex::Real rho = computeDensityCell<LatticeTag>(f);
@@ -45,19 +41,8 @@ void pullCollideFusedCell(int i, int j, int k,
     // calc u (half-force corrected for GuoForce)
     const auto u = force.template velocity<LatticeTag>(f, rho);
 
-    // calc fstar for each comp
-    for (int n = 0; n < LatticeTag::Q; ++n) {
-#if (AMREX_SPACEDIM == 2)
-        const amrex::Real feq_n = computeEquilibriumCell2D<LatticeTag>(rho, u, n);
-#else
-        const amrex::Real feq_n = computeEquilibriumCell3D<LatticeTag>(rho, u, n);
-#endif
-        amrex::Real fstar_n = CollisionModel::collide(f[n], feq_n, omega);
-        if constexpr (Force::kHasTerm) {
-            fstar_n += force.template term<LatticeTag>(n, u, omega);
-        }
-        fstar_out_arr(i, j, k, n) = fstar_n;
-    }
+    // calc fstar for each comp (feq, collision, force term; Collision.H)
+    collideCell<LatticeTag, CollisionModel>(i, j, k, f, rho, u, omega, force, fstar_out_arr);
 }
 
 // ── pullCollideFusedArr (per-tile kernel) ──────────────────────────────────────

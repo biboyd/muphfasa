@@ -6,6 +6,7 @@
 #ifndef MUPHFASA_STREAMING_H
 #define MUPHFASA_STREAMING_H
 
+#include <AMReX_Array.H>
 #include <AMReX_GpuQualifiers.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
@@ -19,7 +20,7 @@ namespace muphfasa {
 // context (e.g. from unit tests on host).
 template <typename LatticeTag>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-amrex::Real streamCell(amrex::Array4<const amrex::Real> const& f_in_arr,
+amrex::Real streamPop(amrex::Array4<const amrex::Real> const& f_in_arr,
                        int i, int j, int k, int n) noexcept
 {
 #if (AMREX_SPACEDIM == 2)
@@ -32,6 +33,20 @@ amrex::Real streamCell(amrex::Array4<const amrex::Real> const& f_in_arr,
     const int k_old = k - LatticeTag::cz(n);
     return f_in_arr(i_old, j_old, k_old, n);
 #endif
+}
+
+// All Q populations pulled into cell (i,j,k), f[n] = f_in(x - c_n, n), as per-cell
+// scratch for the fused pull/collide kernels (Collision.cpp, Initialization.cpp).
+template <typename LatticeTag>
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+amrex::GpuArray<amrex::Real, LatticeTag::Q> pullCell(amrex::Array4<const amrex::Real> const& f_in_arr,
+                                                     int i, int j, int k) noexcept
+{
+    amrex::GpuArray<amrex::Real, LatticeTag::Q> f;
+    for (int n = 0; n < LatticeTag::Q; ++n) {
+        f[n] = streamPop<LatticeTag>(f_in_arr, i, j, k, n);
+    }
+    return f;
 }
 
 // simple exact streaming in a ParallelFor
