@@ -155,12 +155,14 @@ int main(int argc, char* argv[])
     {
         amrex::Print() << "\n=== Lattice descriptor tests ===\n";
 
+#if (AMREX_SPACEDIM == 2)
         runAll<muphfasa::D2Q5>("D2Q5");
         runAll<muphfasa::D2Q9>("D2Q9");
+#else
         runAll<muphfasa::D3Q15>("D3Q15");
         runAll<muphfasa::D3Q19>("D3Q19");
         runAll<muphfasa::D3Q27>("D3Q27");
-
+#endif
         amrex::Print() << "All lattice tests passed.\n";
     }
     amrex::Finalize();
