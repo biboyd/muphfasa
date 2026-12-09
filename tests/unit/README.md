@@ -20,7 +20,7 @@ Lightweight, host-only tests for core LBM kernels and boundary conditions. Each 
 Unit tests are not built by GNUMake — use CMake with `muphfasa_BUILD_TESTS=ON`.
 
 ```sh
-# 2-D unit tests (covers D2Q9 corner/edge cases)
+# 2-D unit tests (covers D2Q5 / D2Q9 corner/edge cases)
 cmake -S . -B build2d -Dmuphfasa_DIM=2 -Dmuphfasa_BUILD_TESTS=ON
 cmake --build build2d -j$(nproc)
 ctest --test-dir build2d --output-on-failure -R "^test_"

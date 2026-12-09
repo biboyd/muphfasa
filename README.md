@@ -72,7 +72,7 @@ The CMake binary is `build/muphfasa` (or `build2d/muphfasa`).
 
 | GNUMake (`make VAR=...`) | CMake (`-DVAR=...`) | Default | Description |
 |---|---|---|---|
-| `DIM=2\|3` | `muphfasa_DIM=2\|3` | `3` | Dimensionality (also selects lattice: `D2Q9` for 2D, `D3Q15/19/27` for 3D) |
+| `DIM=2\|3` | `muphfasa_DIM=2\|3` | `3` | Dimensionality (also selects the lattice family: `D2Q5` / `D2Q9` for 2D, `D3Q15/19/27` for 3D; pick one with `lbm.lattice_type`). `D2Q5` has no diagonal velocities, so it does not reproduce the Navier-Stokes shear stress (use `D2Q9` for flow); it is meant for scalar advection-diffusion work |
 | `USE_EB=TRUE/FALSE` | `muphfasa_ENABLE_EB=ON/OFF` | `FALSE/OFF` | AMReX embedded-boundary support |
 | `USE_MPI=TRUE/FALSE` | `muphfasa_ENABLE_MPI=ON/OFF` | `TRUE/ON` | MPI parallelism |
 | `USE_OMP=TRUE/FALSE` | `muphfasa_ENABLE_OMP=ON/OFF` | `FALSE/OFF` | OpenMP threading |
@@ -203,7 +203,7 @@ cmake -S . -B build -Dmuphfasa_DIM=3 -Dmuphfasa_BUILD_TESTS=ON
 cmake --build build -j$(nproc)
 ctest --test-dir build --output-on-failure -R "^test_"
 
-# 2-D unit tests (includes D2Q9-specific checks)
+# 2-D unit tests (D2Q5 and D2Q9 lattices)
 cmake -S . -B build2d -Dmuphfasa_DIM=2 -Dmuphfasa_BUILD_TESTS=ON
 cmake --build build2d -j$(nproc)
 ctest --test-dir build2d --output-on-failure

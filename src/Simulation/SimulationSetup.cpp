@@ -448,14 +448,15 @@ void SimulationImpl<LatticeTag, CollisionModel>::buildBCManager()
 }
 
 // ── Explicit instantiations ─────────────────────────────────────────────────
-// Dimension-matched only: a 2D build only ever has D2Q9; a 3D build offers a
-// runtime choice among D3Q15/D3Q19/D3Q27 (see SimulationFactory.cpp).
+// Dimension-matched only: a 2D build offers a runtime choice between D2Q5/D2Q9; a 3D
+// build offers a runtime choice among D3Q15/D3Q19/D3Q27 (see SimulationFactory.cpp).
 //
 // Only BGK is instantiated for now, since TRT/MRT (Collision.H) don't yet
 // implement collide(). Adding a new collision model means
 // implementing it in Collision.cpp, then adding its instantiation lines here
 // and wiring it into SimulationFactory.cpp's collision-model dispatch.
 #if (AMREX_SPACEDIM == 2)
+template class SimulationImpl<D2Q5, BGK>;
 template class SimulationImpl<D2Q9, BGK>;
 #else
 template class SimulationImpl<D3Q15, BGK>;

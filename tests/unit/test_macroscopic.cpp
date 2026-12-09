@@ -10,7 +10,7 @@
 //   - Round-trip: equilibrium fEq(rho,u) -> (rho,u) recovers the inputs
 //   - Box vs cell consistency and MultiFab tiling correctness
 //
-// Tests run for every lattice of the active DIM (D2Q9 in 2-D,
+// Tests run for every lattice of the active DIM (D2Q5/D2Q9 in 2-D,
 // D3Q15/D3Q19/D3Q27 in 3-D) using both hand-crafted f patterns and
 // equilibrium-generated states.
 
@@ -354,6 +354,7 @@ int main(int argc, char* argv[])
         std::mt19937 rng(42);
 
 #if AMREX_SPACEDIM == 2
+        runForLattice<D2Q5>("D2Q5", rng);
         runForLattice<D2Q9>("D2Q9", rng);
 #else
         runForLattice<D3Q15>("D3Q15", rng);

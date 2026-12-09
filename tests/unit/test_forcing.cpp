@@ -140,6 +140,18 @@ void testLattice(const char* name, std::mt19937& rng)
     const double omegas[3] = {0.8, 1.0, 1.5};
     constexpr int D = AMREX_SPACEDIM;
 
+    // The second moment of the Guo term needs the 4th-order isotropy
+    // sum_i w_i c_x^2 c_y^2 = cs^4, which D2Q5 does not have (no diagonals: sum = 0).
+    // On such a lattice the second-moment check below does not apply (the lattice
+    // is meant for advection-diffusion, not forced Navier-Stokes).
+    double w_xxyy = 0;
+    for (int n = 0; n < LatticeTag::Q; ++n) {
+        w_xxyy += LatticeTag::weights(n) * cComp<LatticeTag>(n, 0) * cComp<LatticeTag>(n, 0)
+                                         * cComp<LatticeTag>(n, 1) * cComp<LatticeTag>(n, 1);
+    }
+    const bool iso4 = std::abs(w_xxyy - LatticeTag::cs2 * LatticeTag::cs2) < 1e-12;
+    if (!iso4) { amrex::Print() << "    (no 4th-order isotropy: skipping the second-moment check)\n"; }
+
     // ── 1. Guo moments ────────────────────────────────────────────────────
     for (double omega : omegas) {
         Vec u{}, F{};
@@ -162,7 +174,7 @@ void testLattice(const char* name, std::mt19937& rng)
         checkClose(m0, 0.0, tol, name, "sum F_i = 0");
         for (int a = 0; a < D; ++a) {
             checkClose(m1[a], pref * F[a], tol, name, "sum c F_i = (1-w/2) F");
-            for (int b = 0; b < D; ++b) {
+            for (int b = 0; iso4 && b < D; ++b) {
                 checkClose(m2[a][b], pref * (u[a] * F[b] + u[b] * F[a]), tol, name,
                            "sum c c F_i = (1-w/2)(uF+Fu)");
             }
@@ -357,7 +369,9 @@ int main(int argc, char* argv[])
         amrex::Print() << "\n=== Guo forcing tests ===\n";
         std::mt19937 rng(12345);
 #if (AMREX_SPACEDIM == 2)
+        testLattice<D2Q5>("D2Q5", rng);
         testLattice<D2Q9>("D2Q9", rng);
+        testFused<D2Q5>("D2Q5", rng);
         testFused<D2Q9>("D2Q9", rng);
 #else
         testLattice<D3Q15>("D3Q15", rng);

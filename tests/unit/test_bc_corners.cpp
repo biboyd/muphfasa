@@ -530,7 +530,14 @@ static void testSourceCell2D()
 
     // Extra sanity: the south-west corner ghost (-1,-1) should have exactly
     // one incoming population — the diagonal (1,1). Catches wrong corner logic.
+    // A lattice without diagonals (D2Q5) has none, so no corner ghost population
+    // is expected there.
     {
+        bool has_diagonal = false;
+        for (int n = 0; n < LatticeTag::Q; ++n) {
+            amrex::IntVect c = latticeVelocity<LatticeTag>(n);
+            if (c[0] == 1 && c[1] == 1) { has_diagonal = true; }
+        }
         bool found_corner_population = false;
         for (int n = 0; n < LatticeTag::Q; ++n) {
             amrex::IntVect c = latticeVelocity<LatticeTag>(n);
@@ -542,8 +549,11 @@ static void testSourceCell2D()
                 found_corner_population = true;
             }
         }
-        if (!found_corner_population) {
+        if (has_diagonal && !found_corner_population) {
             throw std::runtime_error("corner ghost has no incoming population");
+        }
+        if (!has_diagonal && found_corner_population) {
+            throw std::runtime_error("corner ghost has an incoming population on a lattice without diagonals");
         }
     }
 
@@ -927,6 +937,7 @@ int main(int argc, char* argv[])
         testPriorityTable();
 
 #if AMREX_SPACEDIM == 2
+        runForLattice<muphfasa::D2Q5>("D2Q5");
         runForLattice<muphfasa::D2Q9>("D2Q9");
 #else
         runForLattice<muphfasa::D3Q15>("D3Q15");

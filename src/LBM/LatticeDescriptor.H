@@ -1,5 +1,5 @@
 // LatticeDescriptor.H — Compile-time descriptors for LBM velocity sets.
-// Provides D2Q9, D3Q15, D3Q19, and D3Q27 lattices: discrete velocities,
+// Provides D2Q5, D2Q9, D3Q15, D3Q19, and D3Q27 lattices: discrete velocities,
 // quadrature weights, opposite-direction indices, and the lattice sound speed.
 // All data is accessible from both host and GPU device code via indexed
 // accessors:  LatticeTag::cx(q),  LatticeTag::weights(q),  etc.
@@ -17,6 +17,11 @@ template <int NDIM, int NQ>
 struct LatticeDescriptor;
 
 // ── D2Q5 ──────────────────────────────────────────────────────────────────
+// Rest + 4 axis-aligned velocities, no diagonals. Its 4th-order moment
+// sum_q w_q c_x^2 c_y^2 is 0 (not cs^4) and the shear flux sum_q c_x c_y f_q
+// vanishes identically, so it does not recover the Navier-Stokes stress (a moving
+// wall drives no tangential flow). Intended for advection-diffusion-type work
+// (scalar transport), not for the momentum field.
 //   q:  0   1   2   3   4
 // (cx): 0   1   0  -1   0
 // (cy): 0   0   1   0  -1

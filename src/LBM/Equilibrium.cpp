@@ -65,6 +65,7 @@ void computeEquilibriumMF(const amrex::MultiFab& rho_mf,
 // ── Explicit instantiations ───────────────────────────────────────────────
 // Dimension-matched only: computeEquilibriumCell branches on AMREX_SPACEDIM.
 #if (AMREX_SPACEDIM == 2)
+template amrex::Real computeEquilibriumCell<D2Q5>(const amrex::Real, amrex::Array4<amrex::Real const> const&, int, int, int, int);
 template amrex::Real computeEquilibriumCell<D2Q9>(const amrex::Real, amrex::Array4<amrex::Real const> const&, int, int, int, int);
 #else
 template amrex::Real computeEquilibriumCell<D3Q15>(const amrex::Real, amrex::Array4<amrex::Real const> const&, int, int, int, int);
@@ -73,6 +74,7 @@ template amrex::Real computeEquilibriumCell<D3Q27>(const amrex::Real, amrex::Arr
 #endif
 
 #if (AMREX_SPACEDIM == 2)
+template void computeEquilibrium<D2Q5>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 template void computeEquilibrium<D2Q9>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 #else
 template void computeEquilibrium<D3Q15>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
@@ -81,6 +83,7 @@ template void computeEquilibrium<D3Q27>(const amrex::Box&, amrex::Array4<const a
 #endif
 
 #if (AMREX_SPACEDIM == 2)
+template void computeEquilibriumMF<D2Q5>(const amrex::MultiFab&, const amrex::MultiFab&, amrex::MultiFab&);
 template void computeEquilibriumMF<D2Q9>(const amrex::MultiFab&, const amrex::MultiFab&, amrex::MultiFab&);
 #else
 template void computeEquilibriumMF<D3Q15>(const amrex::MultiFab&, const amrex::MultiFab&, amrex::MultiFab&);

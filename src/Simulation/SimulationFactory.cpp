@@ -38,11 +38,14 @@ std::unique_ptr<ISimulation> makeSimulation(const InputParser& params)
     const std::string lattice = params.latticeType();
 
 #if (AMREX_SPACEDIM == 2)
+    if (lattice == "D2Q5") {
+        return makeSimulationForLattice<D2Q5>(params);
+    }
     if (lattice == "D2Q9") {
         return makeSimulationForLattice<D2Q9>(params);
     }
     amrex::Abort("Unknown or unsupported lbm.lattice_type '" + lattice +
-                 "' for a 2D build (only D2Q9 is available).");
+                 "' for a 2D build (expected D2Q5 | D2Q9).");
 #else
     if (lattice == "D3Q15") {
         return makeSimulationForLattice<D3Q15>(params);

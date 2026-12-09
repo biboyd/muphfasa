@@ -1,7 +1,7 @@
 name: Unit tests
 
 # Builds and runs the muphfasa unit test suite for both 2-D and 3-D
-# (D2Q9 in 2-D; D3Q15/D3Q19/D3Q27 in 3-D). Covers lattice, macroscopic,
+# (D2Q5/D2Q9 in 2-D; D3Q15/D3Q19/D3Q27 in 3-D). Covers lattice, macroscopic,
 # equilibrium, BC corners/edges, mass conservation, and forcing kernels, with
 # AMReX embedded-boundary support both off and on (EB links / fillEB tests).
 # See tests/CMakeLists.txt and tests/GNUmakefile for the test definitions.

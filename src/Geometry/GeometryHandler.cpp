@@ -167,6 +167,7 @@ void GeometryHandler<LatticeTag>::fillQ()
 #endif
 
 #if (AMREX_SPACEDIM == 2)
+template class GeometryHandler<D2Q5>;
 template class GeometryHandler<D2Q9>;
 #else
 template class GeometryHandler<D3Q15>;

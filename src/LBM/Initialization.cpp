@@ -867,7 +867,7 @@ template void applyVelocityResetDelta<LAT>(amrex::MultiFab&, const amrex::MultiF
 
 // Dimension-matched only: a 2D build only has D2Q5/D2Q9, a 3D build the D3Q lattices.
 #if (AMREX_SPACEDIM == 2)
-//MUPHFASA_INSTANTIATE_INIT_LATTICE(D2Q5)
+MUPHFASA_INSTANTIATE_INIT_LATTICE(D2Q5)
 MUPHFASA_INSTANTIATE_INIT_LATTICE(D2Q9)
 #else
 MUPHFASA_INSTANTIATE_INIT_LATTICE(D3Q15)

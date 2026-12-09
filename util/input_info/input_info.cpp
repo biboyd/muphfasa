@@ -115,6 +115,7 @@ LatticeInfo infoOf() { return {true, L::Q, L::nGhost, L::cs2}; }
 LatticeInfo lookupLattice(const std::string& name)
 {
 #if (AMREX_SPACEDIM == 2)
+    if (name == "D2Q5")  { return infoOf<muphfasa::D2Q5>(); }
     if (name == "D2Q9")  { return infoOf<muphfasa::D2Q9>(); }
 #else
     if (name == "D3Q15") { return infoOf<muphfasa::D3Q15>(); }
@@ -431,7 +432,7 @@ int run(const std::string& input_file)
     if (!lat.valid) {
         adv.push_back({true, fmt("lbm.lattice_type = \"%s\" is not available in this %d-D build; the solver aborts.",
                                  latticeName.c_str(), D),
-                       {D == 2 ? "A 2-D build only supports D2Q9."
+                       {D == 2 ? "A 2-D build supports D2Q5 | D2Q9."
                                : "A 3-D build supports D3Q15 | D3Q19 | D3Q27.",
                         "Report below assumes cs^2 = 1/3 and skips lattice-dependent estimates."}});
     }
