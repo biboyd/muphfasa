@@ -41,7 +41,7 @@ SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& pa
 
     // Set phys/lattice units. lbm.u_lat / lbm.tau / lbm.mach (all optional) let
     // the user pin the lattice spacing directly; UnitConverter aborts if more
-    // than one is given, and falls back to its own default u_lat if none is.
+    // than one is given, and falls back to its own default u_lat=0.1 if none is.
     m_units = std::make_unique<UnitConverter>(params.refLength(),
                                               params.refVelocity(),
                                               params.refDensity(),

@@ -4,7 +4,7 @@ Standalone helpers that build without the full solver.
 
 ## input_info
 
-Reads a muphfasa input file with the solver's own parser and prints what a run would start with, without running anything: grid and memory, unit conversion and lattice parameters (dx, dt, u_lat, tau), boundary conditions, estimated step count and end time, and disk usage of the plot/checkpoint output. Out-of-range `tau` / `u_lat` / `lbm.mach` produce warnings with a suggested fix instead of an abort. If `amr.restart` is set, it also checks the checkpoint's Header against the input (grid size, number of distributions) and reports the steps that remain.
+Reads a muphfasa input file with the solver's own parser and prints what a run would start with, without running anything: grid and memory, unit conversion and lattice parameters (dx, dt, u_lat, tau), boundary conditions, estimated step count and end time, and disk usage of the plot/checkpoint output. Out-of-range `tau` / `u_lat` / `mach` produce warnings with a suggested fix instead of an abort. If `amr.restart` is set, it also checks the checkpoint's Header against the input (grid size, number of distributions) and reports the steps that remain.
 
 Use it to sanity-check an input file or a restart before submitting a job.
 
