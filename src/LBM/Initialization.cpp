@@ -132,7 +132,7 @@ template <typename LatticeTag>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 amrex::IntVect sourceCell(const amrex::IntVect& iv, int n) noexcept
 {
-    return iv - amrex::IntVect(AMREX_D_DECL(LatticeTag::cx(n), LatticeTag::cy(n), LatticeTag::cz(n)));
+    return iv - LatticeTag::c(n);
 }
 
 template <typename LatticeTag>
@@ -195,11 +195,7 @@ void applyDeltaCell(int i, int j, int k, int n,
                     amrex::Array4<amrex::Real> const& f_post,
                     amrex::Array4<const amrex::Real> const& delta) noexcept
 {
-#if (AMREX_SPACEDIM == 2)
-    f_post(i, j, k, n) += delta(i + LatticeTag::cx(n), j + LatticeTag::cy(n), k, n);
-#else
-    f_post(i, j, k, n) += delta(i + LatticeTag::cx(n), j + LatticeTag::cy(n), k + LatticeTag::cz(n), n);
-#endif
+    f_post(i, j, k, n) += delta(amrex::IntVect{AMREX_D_DECL(i, j, k)} + LatticeTag::c(n), n);
 }
 
 // ── Per-tile drivers ──────────────────────────────────────────────────────

@@ -54,13 +54,6 @@ struct EBLinkStats {
     amrex::Long nClamp    = 0;   // links whose owning cut cell's plane misses its half -> 1/2
 };
 
-template <typename LatticeTag>
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-amrex::IntVect ebLatticeVec(int n) noexcept
-{
-    return amrex::IntVect{AMREX_D_DECL(LatticeTag::cx(n), LatticeTag::cy(n), LatticeTag::cz(n))};
-}
-
 // q of the link from fluid node x toward x + c from x's own plane, or 1/2 if x
 // is not a cut cell / the model is halfway / the crossing is not in x's half.
 // The single expression both the fluid and the solid side use to decide the
@@ -133,7 +126,7 @@ EBLinkStats ebFillQ(const amrex::EBFArrayBoxFactory& factory, amrex::MultiCutFab
                 if (!vbx.contains(iv)) { return {nlinks, nfallback, nclamp}; }
                 const bool xcut = t(iv).isSingleValued();
                 for (int n = 1; n < LatticeTag::Q; ++n) {
-                    const amrex::IntVect cn = ebLatticeVec<LatticeTag>(n);
+                    const amrex::IntVect cn = LatticeTag::c(n);
                     const amrex::IntVect s = iv + cn;
                     if (!ebIsSolid(vf(s))) { continue; }
                     amrex::Real q = amrex::Real(0.5);
@@ -158,7 +151,7 @@ EBLinkStats ebFillQ(const amrex::EBFArrayBoxFactory& factory, amrex::MultiCutFab
             } else {
                 // solid cut cell s = iv: links from valid fluid x = s - c_n that x does not own
                 for (int n = 1; n < LatticeTag::Q; ++n) {
-                    const amrex::IntVect cn = ebLatticeVec<LatticeTag>(n);
+                    const amrex::IntVect cn = LatticeTag::c(n);
                     const amrex::IntVect x = iv - cn;
                     if (!vbx.contains(x) || ebIsSolid(vf(x))) { continue; }
                     // check cut truly resides on solid side
@@ -238,7 +231,7 @@ void fillEB(amrex::MultiFab& f,
                 const amrex::Real q = qv(iv, n);
                 if (q < amrex::Real(0.0)) { continue; } // no link in this direction
 
-                const amrex::IntVect cn = ebLatticeVec<LatticeTag>(n);
+                const amrex::IntVect cn = LatticeTag::c(n);
                 const int opp_n = LatticeTag::opposite(n);
                 if (!solid) {
                     // iv = fluid x, fill s = x + c_n
@@ -294,7 +287,7 @@ ebMomentumExchange(const amrex::MultiFab& f,
             const bool solid = ebIsSolid(vf(iv));
             for (int n = 1; n < LatticeTag::Q; ++n) {
                 if (qv(iv, n) < amrex::Real(0.0)) { continue; }
-                const amrex::IntVect cn = ebLatticeVec<LatticeTag>(n);
+                const amrex::IntVect cn = LatticeTag::c(n);
                 const int opp_n = LatticeTag::opposite(n);
                 const amrex::IntVect x = solid ? iv - cn : iv;
                 const amrex::Real g = arr(x, n) + arr(x + cn, opp_n);

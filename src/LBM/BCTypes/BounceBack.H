@@ -42,7 +42,7 @@ struct BounceBack
                        ) noexcept
     {
         for (int n = 0; n < LatticeTag::Q; ++n) {
-            amrex::IntVect c = amrex::IntVect{AMREX_D_DECL(LatticeTag::cx(n), LatticeTag::cy(n), LatticeTag::cz(n))};
+            amrex::IntVect c = LatticeTag::c(n);
 
             const amrex::IntVect src = iv + c;
             if (domain.contains(src) && f.contains(src)) {
@@ -60,7 +60,7 @@ struct BounceBack
                          amrex::Real rho,
                          amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& U) noexcept
     {
-        const amrex::IntVect c = amrex::IntVect{AMREX_D_DECL(LatticeTag::cx(n), LatticeTag::cy(n), LatticeTag::cz(n))};
+        const amrex::IntVect c = LatticeTag::c(n);
         const int opp_n = LatticeTag::opposite(n);
         f(iv, n) = f(iv + c, opp_n) + contrib(opp_n, rho, U);
     }

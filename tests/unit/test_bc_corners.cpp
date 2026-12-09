@@ -38,15 +38,11 @@ using namespace muphfasa;
 // Lattice helpers
 //==============================================================================
 
-// Lattice velocity as IntVect — mirrors the old BCTypes/BCCommon.H helper.
+// Lattice velocity as IntVect (thin wrapper kept so the call sites read the same).
 template <typename LatticeTag>
 amrex::IntVect latticeVelocity(int n)
 {
-#if (AMREX_SPACEDIM == 2)
-    return amrex::IntVect{AMREX_D_DECL(LatticeTag::cx(n), LatticeTag::cy(n), 0)};
-#else
-    return amrex::IntVect{AMREX_D_DECL(LatticeTag::cx(n), LatticeTag::cy(n), LatticeTag::cz(n))};
-#endif
+    return LatticeTag::c(n);
 }
 
 //==============================================================================
