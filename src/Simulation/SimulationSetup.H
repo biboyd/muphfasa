@@ -51,6 +51,9 @@ public:
 
     // update density and velocity inbetween steps 
     void updateMacroscopic(int step, bool phys = true) override;
+    // Convert cached rho/vel from lattice to physical units in place
+    // (no streaming / recompute from populations).
+    void convertMacroToPhysical() override;
     // Write plotfile and/or checkpoint when the output intervals are hit.
     void writeOutput(int step) override;
 

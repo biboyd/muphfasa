@@ -26,7 +26,11 @@ public:
     // ── Lifecycle ─────────────────────────────────────────────────────────
     virtual void initialize() = 0;
     virtual void advance() = 0;
-    virtual void updateMacroscopic(int step, bool phys) = 0;
+    virtual void updateMacroscopic(int step, bool phys = true) = 0;
+    // Convert the cached macroscopic fields (rho, vel) from lattice to
+    // physical units in place, without recomputing them from the
+    // populations (no streaming).
+    virtual void convertMacroToPhysical() = 0;
     virtual void writeOutput(int step) = 0;
 
     // ── State accessors ───────────────────────────────────────────────────

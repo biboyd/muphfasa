@@ -188,7 +188,7 @@ void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step, boo
         fillMacroGhostCells();
 
         // convert to physical units (ghost cells included)
-        if (phys) {m_units->toPhysical(m_rho, m_vel);}
+        if (phys) { convertMacroToPhysical(); }
 
         m_macro_update_step = step;
     }
@@ -198,6 +198,12 @@ void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step, boo
     }
 #endif
 
+}
+
+template <typename LatticeTag, typename CollisionModel>
+void SimulationImpl<LatticeTag, CollisionModel>::convertMacroToPhysical()
+{
+    m_units->toPhysical(m_rho, m_vel);
 }
 
 template <typename LatticeTag, typename CollisionModel>
