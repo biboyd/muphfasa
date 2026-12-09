@@ -53,6 +53,42 @@ int main(int argc, char* argv[])
             assertClose(units.toLatticeAcceleration(0.0), 0.0, 0.0, "zero acceleration");
         }
 
+        // lbm.mach: Ma = u_lat / cs pins dt exactly like u_lat = Ma * cs does, and
+        // is consistent with the tau it implies (tau = 1/2 + nu_lat / cs2).
+        {
+            const amrex::Real cs2 = amrex::Real(1.0) / amrex::Real(3.0);
+            const amrex::Real cs  = std::sqrt(cs2);
+            std::vector<int> N{AMREX_D_DECL(32, 32, 32)};
+            std::vector<amrex::Real> lo{AMREX_D_DECL(0, 0, 0)};
+            std::vector<amrex::Real> hi{AMREX_D_DECL(1, 1, 1)};
+            const amrex::Real Ma = 0.1;
+
+            const muphfasa::UnitConverter byMach(1.0, 1.0, 1.0, N, lo, hi, cs2, 32.0,
+                                                 std::nullopt, std::nullopt, std::nullopt, Ma);
+            assertClose(byMach.latticeVelocity(), Ma * cs, 1e-15, "u_lat = Ma cs");
+            assertClose(byMach.machNumber(), Ma, 1e-15, "Ma round trip");
+
+            const muphfasa::UnitConverter byU(1.0, 1.0, 1.0, N, lo, hi, cs2, 32.0,
+                                              std::nullopt, Ma * cs);
+            assertClose(byMach.dt(), byU.dt(), 1e-15, "dt from Ma == dt from u_lat");
+            assertClose(byMach.relaxationTime(), byU.relaxationTime(), 1e-14, "tau from Ma == tau from u_lat");
+
+            // Pin tau, read the Mach number back, feed it in: same dt.
+            const muphfasa::UnitConverter byTau(1.0, 1.0, 1.0, N, lo, hi, cs2, 32.0,
+                                                std::nullopt, std::nullopt, 0.8);
+            const muphfasa::UnitConverter byTauMach(1.0, 1.0, 1.0, N, lo, hi, cs2, 32.0,
+                                                    std::nullopt, std::nullopt, std::nullopt,
+                                                    byTau.machNumber());
+            assertClose(byTauMach.relaxationTime(), 0.8, 1e-13, "tau -> Ma -> tau");
+            assertClose(byTauMach.dt(), byTau.dt(), 1e-15, "dt via tau -> Ma");
+
+            // D2Q5/D3Q* all use cs2 = 1/3; a different cs2 must still give u_lat = Ma sqrt(cs2).
+            const amrex::Real cs2b = 0.25;
+            const muphfasa::UnitConverter other(1.0, 1.0, 1.0, N, lo, hi, cs2b, 32.0,
+                                                std::nullopt, std::nullopt, std::nullopt, Ma);
+            assertClose(other.latticeVelocity(), Ma * std::sqrt(cs2b), 1e-15, "u_lat = Ma sqrt(cs2)");
+        }
+
         amrex::Print() << "All unit converter tests passed.\n";
     }
     amrex::Finalize();

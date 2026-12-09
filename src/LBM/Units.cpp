@@ -28,6 +28,7 @@ UnitConverter::UnitConverter(amrex::Real L_ref,
                              std::optional<amrex::Real> nu_phys,
                              std::optional<amrex::Real> u_lat,
                              std::optional<amrex::Real> tau,
+                             std::optional<amrex::Real> mach,
                              bool inspect_only)
     : m_L_ref(L_ref), m_U_ref(U_ref),  m_rho_ref(rho_ref), m_cs2(cs2)
 {
@@ -55,19 +56,22 @@ UnitConverter::UnitConverter(amrex::Real L_ref,
                 "specify one to determine physical kinetamic viscosity.");
     }
 
-    // Define lattice velocity from inputs or default
+    // Define lattice velocity from inputs or default. u_lat, tau and mach each
+    // fix the lattice spacing on their own, so at most one may be given.
+    const int n_pinned = int(u_lat.has_value()) + int(tau.has_value()) + int(mach.has_value());
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(n_pinned <= 1,
+        "UnitConverter: more than one of lbm.u_lat, lbm.tau and lbm.mach were specified. "
+        "Specify only one and let the others be derived.");
+
     if (tau) {
         // Solve for the u_lat implied by the requested relaxation time:
         // nu_lat = (tau-0.5)*cs2, and nu_lat = nu_ref*u_lat/(U_ref*dx).
         const amrex::Real nu_lat_from_tau = (*tau - amrex::Real(0.5)) * cs2;
         const amrex::Real u_lat_from_tau  = nu_lat_from_tau * m_U_ref * m_dx / m_nu_phys;
-
-        if (u_lat) {
-            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(false,
-                "UnitConverter: lbm.u_lat and lbm.tau were both specified."
-                "specify only one and let the other be derived.");
-        }
         m_u_lat = u_lat_from_tau;
+    } else if (mach) {
+        // Ma = u_lat / cs  ->  u_lat = Ma * cs.
+        m_u_lat = *mach * std::sqrt(cs2);
     } else if (u_lat) {
         m_u_lat = *u_lat;
     } else {
@@ -102,11 +106,11 @@ UnitConverter::UnitConverter(amrex::Real L_ref,
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE((m_tau > unit_limits::tau_hard_lo) &&
                                      (m_tau < unit_limits::tau_hard_hi),
                 "tau is not within the stability range 0.5 < tau < 2.0."
-                "Alter lbm.tau or lbm.u_lat to fix.");
+                "Alter lbm.tau, lbm.u_lat or lbm.mach to fix.");
 
     AMREX_ALWAYS_ASSERT_WITH_MESSAGE((m_u_lat < unit_limits::u_lat_hard_hi),
                 "u_lat does not satisfy low Mach number limit"
-                "Alter lbm.u_lat to fix.");
+                "Alter lbm.u_lat or lbm.mach to fix.");
 
     
     // Print Unit settings

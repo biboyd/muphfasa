@@ -10,9 +10,11 @@ sim.max_step       = 10000
 sim.stop_time      = -1.0        # negative means run to max_step
 
 # ── LBM ────────────────────────────────────────────────────────────────────
-lbm.lattice_type   = D2Q9
+lbm.lattice_type   = D2Q9        # D2Q5 | D2Q9
 lbm.tau            = 0.65        # BGK relaxation time  (tau > 0.5 for stability)
-#lbm.u_lat = 0.1         # lattice velocity (tau and u_lat cannot both be set)
+#lbm.u_lat = 0.1         # lattice velocity
+#lbm.mach  = 0.17        # lattice Mach number, u_lat = mach * cs
+# Set at most one of lbm.tau, lbm.u_lat, lbm.mach: each fixes dt, the others are derived.
 
 # ── Physical / unit parameters ─────────────────────────────────────────────
 units.Re           = 100.0       # Reynolds number

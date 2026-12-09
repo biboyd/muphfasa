@@ -34,15 +34,15 @@ public:
     std::string latticeType()    const;  // "D2Q5" | "D2Q9" | "D3Q15" | "D3Q19" | "D3Q27"
     std::string collisionModel() const;  // "BGK" | "TRT" | "MRT"
 
-    // tau (relaxation time) and u_lat (dimensionless lattice reference
-    // velocity) are two ways of pinning the same lattice-spacing choice --
-    // see UnitConverter. At most one is normally given; nullopt means "not
-    // specified in the input file", not zero. Supplying both is allowed
-    // only if they're consistent with the other physical reference scales
-    // (UnitConverter's constructor checks this and aborts otherwise).
-    // Supplying neither falls back to UnitConverter's default u_lat.
+    // tau (relaxation time), u_lat (dimensionless lattice reference velocity)
+    // and mach (lattice Mach number, Ma = u_lat / cs) are three ways of
+    // pinning the same lattice-spacing choice -- see UnitConverter. At most
+    // one may be given (UnitConverter's constructor aborts otherwise);
+    // nullopt means "not specified in the input file", not zero.
+    // Supplying none falls back to UnitConverter's default u_lat.
     std::optional<amrex::Real> relaxationTime() const;  // lbm.tau
     std::optional<amrex::Real> latticeVelocity() const; // lbm.u_lat
+    std::optional<amrex::Real> machNumber() const;      // lbm.mach
 
     // ── Physical / unit parameters ────────────────────────────────────────
     std::optional<amrex::Real> reynoldsNumber() const;

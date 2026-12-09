@@ -39,10 +39,9 @@ SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& pa
       m_insitu(params)
 {
 
-    // Set phys/lattice units. lbm.u_lat / lbm.tau (both optional) let the
-    // user pin the lattice spacing directly; UnitConverter checks they're
-    // mutually consistent (and with the other physical scales) if both are
-    // given, and falls back to its own default u_lat if neither is.
+    // Set phys/lattice units. lbm.u_lat / lbm.tau / lbm.mach (all optional) let
+    // the user pin the lattice spacing directly; UnitConverter aborts if more
+    // than one is given, and falls back to its own default u_lat if none is.
     m_units = std::make_unique<UnitConverter>(params.refLength(),
                                               params.refVelocity(),
                                               params.refDensity(),
@@ -53,7 +52,8 @@ SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& pa
                                               params.reynoldsNumber(),
                                               params.physViscosity(),
                                               params.latticeVelocity(),
-                                              params.relaxationTime());
+                                              params.relaxationTime(),
+                                              params.machNumber());
 
     // Set collision param: omega = 1/tau.
     m_omega = amrex::Real(1.0) / m_units->relaxationTime();

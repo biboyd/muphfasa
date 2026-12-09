@@ -137,6 +137,14 @@ std::optional<amrex::Real> InputParser::latticeVelocity() const
     return std::nullopt;
 }
 
+std::optional<amrex::Real> InputParser::machNumber() const
+{
+    amrex::ParmParse pp("lbm");
+    amrex::Real val{};
+    if (pp.query("mach", val)) { return val; }
+    return std::nullopt;
+}
+
 std::optional<amrex::Real> InputParser::reynoldsNumber() const
 {
     amrex::ParmParse pp("units");

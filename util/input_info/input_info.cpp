@@ -6,7 +6,7 @@
 // conditions, estimated step count / end time, and output counts.
 //
 // Unlike the solver, out-of-range tau / u_lat only produce warnings here, with
-// a suggested fix (adjust lbm.u_lat / lbm.tau, or refine the grid, and by how
+// a suggested fix (adjust lbm.u_lat / lbm.tau / lbm.mach, or refine the grid, and by how
 // much). Nothing is run or allocated.
 //
 // Usage:  muphfasa_inputinfo <inputs file> [key=value ...]
@@ -156,7 +156,7 @@ struct LatticeCheck {
     const muphfasa::UnitConverter& units;
     Real cs2;
     Real bc_ratio;        // max boundary speed / U_ref (0 if none)
-    std::string pinned;   // "lbm.tau" | "lbm.u_lat" | "default"
+    std::string pinned;   // "lbm.tau" | "lbm.u_lat" | "lbm.mach" | "default"
     std::vector<int> ncells;
     int dim;
     Real n_adv;           // steps the run is estimated to take
@@ -188,7 +188,7 @@ void checkLatticeParams(const LatticeCheck& c, std::vector<Advisory>& out)
     if (u_nonpos) {
         out.push_back({true,
             fmt("u_lat = %.4g is not positive, so dt is not positive.", u),
-            {"This happens when lbm.tau <= 0.5 (negative viscosity) or lbm.u_lat <= 0."}});
+            {"This happens when lbm.tau <= 0.5 (negative viscosity) or lbm.u_lat / lbm.mach <= 0."}});
     }
     if (tau_low || tau_high) {
         Advisory a{true,
@@ -230,11 +230,14 @@ void checkLatticeParams(const LatticeCheck& c, std::vector<Advisory>& out)
             Nref, Re, u_lo, u_hi, Real(0.5) + s * u_lo, Real(0.5) + s * u_hi));
         const std::string by_u = fmt("lbm.u_lat = %.4g   (-> tau = %.4g, Ma = %.3g)",
                                      u_rec, tau_rec, u_rec / std::sqrt(c.cs2));
+        const std::string by_ma = fmt("lbm.mach = %.4g   (-> u_lat = %.4g, tau = %.4g)",
+                                      u_rec / std::sqrt(c.cs2), u_rec, tau_rec);
         const std::string by_tau = fmt("lbm.tau = %.4g   (-> u_lat = %.4g, Ma = %.3g)",
                                        tau_rec, u_rec, u_rec / std::sqrt(c.cs2));
-        fix.detail.push_back(std::string("Set  ") + (c.pinned == "lbm.tau" ? by_tau : by_u));
+        fix.detail.push_back(std::string("Set  ") + (c.pinned == "lbm.tau"  ? by_tau
+                                                    : c.pinned == "lbm.mach" ? by_ma : by_u));
         fix.detail.push_back(std::string("or   ") + (c.pinned == "lbm.tau" ? by_u : by_tau) +
-                             "   [specify only one of lbm.tau / lbm.u_lat]");
+                             "   [specify only one of lbm.tau / lbm.u_lat / lbm.mach]");
         if (u > Real(0)) {
             fix.detail.push_back(fmt(
                 "Cost: dt changes by x%.3g, i.e. x%.3g steps for the same physical time "
@@ -275,7 +278,7 @@ void checkLatticeParams(const LatticeCheck& c, std::vector<Advisory>& out)
         describe("Minimum    ", f_min, u_cap);
         describe("Recommended", f_rec, u_pref);
         fix.detail.push_back("Refine all directions together (the lattice must stay square). "
-                             "Then pin lbm.u_lat or lbm.tau as shown.");
+                             "Then pin lbm.u_lat, lbm.mach or lbm.tau as shown.");
     }
     out.push_back(fix);
 }
@@ -320,6 +323,9 @@ int run(const std::string& input_file)
         amrex::ParmParse pl("lbm");
         if (pl.contains("tau") && pl.contains("u_lat")) {
             errors.push_back("both lbm.tau and lbm.u_lat are set (give only one)");
+        }
+        if (pl.contains("mach") && (pl.contains("tau") || pl.contains("u_lat"))) {
+            errors.push_back("lbm.mach is set together with lbm.tau or lbm.u_lat (give only one of the three)");
         }
     }
     if (!errors.empty()) { return reportErrors(input_file, errors); }
@@ -375,6 +381,7 @@ int run(const std::string& input_file)
     const std::string collision = params.collisionModel();
     const auto tauIn = params.relaxationTime();
     const auto uIn = params.latticeVelocity();
+    const auto machIn = params.machNumber();
     const auto ReIn = params.reynoldsNumber();
     const auto nuIn = params.physViscosity();
     const Real Lref = params.refLength();
@@ -441,7 +448,7 @@ int run(const std::string& input_file)
                                  collision.c_str()), {}});
     }
 
-    UnitConverter units(Lref, Uref, rhoRef, ncells, lo, hi, lat.cs2, ReIn, nuIn, uIn, tauIn,
+    UnitConverter units(Lref, Uref, rhoRef, ncells, lo, hi, lat.cs2, ReIn, nuIn, uIn, tauIn, machIn,
                         /*inspect_only=*/true);
 
     const Real dx = units.dx();
@@ -449,7 +456,7 @@ int run(const std::string& input_file)
     const Real tau = units.relaxationTime();
     const Real u = units.latticeVelocity();
     const bool dt_ok = dt > Real(0) && std::isfinite(dt);
-    const std::string pinned = tauIn ? "lbm.tau" : (uIn ? "lbm.u_lat" : "default");
+    const std::string pinned = tauIn ? "lbm.tau" : (machIn ? "lbm.mach" : (uIn ? "lbm.u_lat" : "default"));
 
     // ---- boundary-condition scan ----
     static const char* axis[] = {"x", "y", "z"};
@@ -633,7 +640,7 @@ int run(const std::string& input_file)
 
     section("Lattice units (UnitConverter)");
     row("dt pinned by", pinned == "default"
-            ? fmt("default u_lat = %.3g (neither lbm.u_lat nor lbm.tau set)", lim::u_lat_default) : pinned);
+            ? fmt("default u_lat = %.3g (none of lbm.u_lat, lbm.tau, lbm.mach set)", lim::u_lat_default) : pinned);
     row("C_x  (dx)", fmt("%.6g m", dx));
     row("C_t  (dt)", fmt("%.6g s", dt));
     row("L_ref", fmt("%.6g cells", units.toLatticeLength(units.refLength())));

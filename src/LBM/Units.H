@@ -45,11 +45,12 @@ public:
     //      Re               : Reynolds number (dimensionless scale invariant)
     //      nu_phys [m^2/s]  : kinematic viscosity
     //
-    // dt is pinned by exactly one of two user choices:
+    // dt is pinned by exactly one of three user choices:
     //   u_lat : the dimensionless lattice reference velocity directly.
     //   tau   : the BGK relaxation time directly.
-    // Supplying neither falls back to the conventional default lattice
-    // velocity (0.1).
+    //   mach  : the lattice Mach number Ma = u_lat / cs, i.e. u_lat = Ma * sqrt(cs2).
+    // Supplying more than one aborts; supplying none falls back to the
+    // conventional default lattice velocity (0.1).
     //
     // inspect_only: skip the hard stability asserts (tau, u_lat) and the
     // warning/summary printing, so a diagnostic tool can inspect out-of-range
@@ -66,6 +67,7 @@ public:
                   std::optional<amrex::Real> nu_phys = std::nullopt,
                   std::optional<amrex::Real> u_lat = std::nullopt,
                   std::optional<amrex::Real> tau   = std::nullopt,
+                  std::optional<amrex::Real> mach  = std::nullopt,
                   bool inspect_only = false);
 
     // ── Physical → lattice ───────────────────────────────────────────────
