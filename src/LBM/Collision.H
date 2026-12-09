@@ -11,6 +11,7 @@
 #include <AMReX_MultiFab.H>
 #include <AMReX_REAL.H>
 
+#include "Equilibrium.H"
 #include "Macroscopic.H"
 
 #ifdef AMREX_USE_EB
@@ -132,6 +133,33 @@ struct BGK {
 struct TRT {};   // two-relaxation-time     (not yet implemented)
 struct MRT {};   // multiple-relaxation-time (not yet implemented)
 
+// ── Collide step of the fused kernels (one cell) ──────────────────────────
+// Relaxes the pulled populations f of cell (i,j,k) toward feq(rho, u) with
+// CollisionModel, adds the body-force term for the same u (only if
+// Force::kHasTerm), and writes the post-collision populations to fout(i,j,k,*).
+// pullCollideFusedCell (Collision.cpp) passes the hydrodynamic velocity of f
+// (force.velocity); the iterative initialization (Initialization.cpp) a
+// prescribed one.
+template <typename LatticeTag, typename CollisionModel, typename Force>
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+void collideCell(int i, int j, int k,
+                 amrex::GpuArray<amrex::Real, LatticeTag::Q> const& f,
+                 amrex::Real rho,
+                 amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& u,
+                 amrex::Real omega,
+                 Force const& force,
+                 amrex::Array4<amrex::Real> const& fout_arr) noexcept
+{
+    for (int n = 0; n < LatticeTag::Q; ++n) {
+        const amrex::Real feq_n = computeEquilibriumCell<LatticeTag>(rho, u, n);
+        amrex::Real fstar_n = CollisionModel::collide(f[n], feq_n, omega);
+        if constexpr (Force::kHasTerm) {
+            fstar_n += force.template term<LatticeTag>(n, u, omega);
+        }
+        fout_arr(i, j, k, n) = fstar_n;
+    }
+}
+
 // ── Array-level collision (host-side) ─────────────────────────────────
 // Per-tile kernel fused stream/collide: pulls (streams)
 // then computes rho, u, and f^eq per cell and immediately
@@ -160,7 +188,7 @@ void pullCollideFusedMF(const amrex::MultiFab& fin_mf,
 #ifdef AMREX_USE_EB
 // EB variants of the fused kernels. `type` is the factory's EBCellFlag Array4:
 // covered cells are solid nodes and are skipped, regular cells are fluid, and
-// singlevalued cells are solid iff vfrac <= 1/2 (ebIsSolid EBClassify.H). Solid cells of
+// singlevalued cells are solid iff vfrac <= 1/2 (ebIsSolidNode, EBClassify.H). Solid cells of
 // fout are not written by these kernels.
 //
 template <typename LatticeTag, typename CollisionModel, typename Force>

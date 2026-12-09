@@ -200,6 +200,17 @@ amrex::GpuArray<amrex::Real, 3> computeVelocityCell3D(amrex::GpuArray<amrex::Rea
             (uz + amrex::Real(0.5) * F[2]) / rho};
 }
 
+// Velocity vector of cell (i,j,k) of a velocity field (AMREX_SPACEDIM components),
+// as per-cell scratch for the GpuArray-based kernels.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> loadVelocityCell(amrex::Array4<const amrex::Real> const& vel_arr,
+                                                              int i, int j, int k) noexcept
+{
+    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> u{};
+    for (int d = 0; d < AMREX_SPACEDIM; ++d) { u[d] = vel_arr(i, j, k, d); }
+    return u;
+}
+
 // ── Array-level moment kernels ─────────────────────────────────────────────
 // f[q] holds the q-th distribution value for a single cell.
 

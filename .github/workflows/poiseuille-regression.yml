@@ -90,6 +90,12 @@ jobs:
         # checks the developed profile in test.window against the parabola.
         run: ./test_poiseuille2d.gnu.ex inputs_inflow
 
+      - name: Run poiseuille started with init.strategy = relax (2-D)
+        working-directory: tests/regression/poiseuille
+        # inputs_relax includes inputs and only switches to the iterative
+        # initialization; the same final checks must pass.
+        run: ./test_poiseuille2d.gnu.ex inputs_relax
+
       - name: Grid-convergence study
         working-directory: tests/regression/poiseuille
         # Observed order is 2.00 locally (second-order LBM with halfway

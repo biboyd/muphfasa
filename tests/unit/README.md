@@ -12,8 +12,8 @@ Lightweight, host-only tests for core LBM kernels and boundary conditions. Each 
 | `test_mass_conservation` | Closed-box mass conservation |
 | `test_forcing` | Guo forcing momentum update; fused pull/collide kernels with the `NoForce` / `GuoForce` policies |
 | `test_macro_ghosts` | Ghost cells of rho/u outside the domain match each BC's macroscopic rule (walls, inflow, outflow, pressure outlet, edge priority) |
+| `test_init_relax` | Iterative fixed-velocity initialization: fixed-velocity collide and velocity-reset kernels (all lattices, no force / Guo), `relaxOutcome` and strategy parsing, uniform / forced / lid-driven / EB runs, `init.max_iter` + `init.run_on_max` abort path, `init.*` validation, restart ignores `init.*` |
 | `test_insitu` | In situ hook: `insitu.*` parsing, cadence, abort behaviour with/without Ascent |
-| `test_amr_convert` | AMR coarse/fine population conversion: round trip, ρ/u invariance, collide(pre) consistency |
 
 ## Build and run (CMake only)
 

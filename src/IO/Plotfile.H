@@ -7,12 +7,17 @@
 #ifndef MUPHFASA_PLOTFILE_H
 #define MUPHFASA_PLOTFILE_H
 
+#include <AMReX_Config.H>
 #include <AMReX_Geometry.H>
 #include <AMReX_MultiFab.H>
 #include <AMReX_REAL.H>
 
 #include <string>
 #include <vector>
+
+#ifdef AMREX_USE_EB
+#include <AMReX_EBFabFactory.H>
+#endif
 
 namespace muphfasa {
 
@@ -38,6 +43,29 @@ void writeMacroPlotfile(const std::string&     file_name,
                         const amrex::Geometry& geom,
                         amrex::Real            time,
                         int                    step);
+
+#ifdef AMREX_USE_EB
+// EB-aware variants: the output also contains the volume fraction "vfrac"
+// (1 in regular fluid cells, 0 in covered solid cells, (0,1) in cut cells),
+// written via amrex::EB_WriteSingleLevelPlotfile. Pass the factory that was
+// used to build the EB (GeometryHandler::EBFactory()). In VisIt/Paraview
+// and in Ascent threshold on vfrac > 0.5 to hide the solid.
+void writePlotfile(const std::string&                  file_name,
+                   const amrex::Vector<const amrex::MultiFab*>& mfs,
+                   const amrex::Vector<std::string>&   var_names,
+                   const amrex::Geometry&              geom,
+                   amrex::Real                         time,
+                   int                                 step,
+                   const amrex::EBFArrayBoxFactory&    eb_factory);
+
+void writeMacroPlotfile(const std::string&           file_name,
+                        const amrex::MultiFab&       rho_mf,
+                        const amrex::MultiFab&       vel_mf,
+                        const amrex::Geometry&       geom,
+                        amrex::Real                  time,
+                        int                          step,
+                        const amrex::EBFArrayBoxFactory& eb_factory);
+#endif
 
 // Build a plotfile directory name from a prefix and step index.
 // e.g. plotfileName("plt", 100) -> "plt00100"

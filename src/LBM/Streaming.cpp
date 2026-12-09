@@ -20,7 +20,7 @@ void streamArr(const amrex::Box& box,
     BL_PROFILE("default_stream()");
 
     amrex::ParallelFor(box, LatticeTag::Q, [=] AMREX_GPU_DEVICE(int i, int j, int k, int n) {
-        f_out_arr(i, j, k, n) = streamCell<LatticeTag>(f_in_arr, i, j, k, n);
+        f_out_arr(i, j, k, n) = streamPop<LatticeTag>(f_in_arr, i, j, k, n);
     });
 }
 
@@ -49,13 +49,13 @@ void streamMF(const amrex::MultiFab& f_in,
 }
 
 // ── Explicit instantiations ───────────────────────────────────────────────
-// Dimension-matched only: streamCell branches on AMREX_SPACEDIM.
+// Dimension-matched only: streamPop branches on AMREX_SPACEDIM.
 #if (AMREX_SPACEDIM == 2)
-template amrex::Real streamCell<D2Q9>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
+template amrex::Real streamPop<D2Q9>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
 #else
-template amrex::Real streamCell<D3Q15>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
-template amrex::Real streamCell<D3Q19>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
-template amrex::Real streamCell<D3Q27>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
+template amrex::Real streamPop<D3Q15>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
+template amrex::Real streamPop<D3Q19>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
+template amrex::Real streamPop<D3Q27>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
 #endif
 
 #if (AMREX_SPACEDIM == 2)

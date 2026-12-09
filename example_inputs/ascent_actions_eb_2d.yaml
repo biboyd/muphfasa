@@ -1,0 +1,31 @@
+# Ascent actions for an EB (embedded boundary) 2-D muphfasa run.
+# Used with:  insitu.interval = 500   insitu.actions_file = ascent_actions_eb_2d.yaml
+# Variables available: density, vx, vy, volfrac, all in SI units.
+# Ascent re-reads this file at every in situ step, so it can be edited while
+# the solver runs. One PNG per in situ step: insitu_vy_<step>.png
+#
+# Pipeline pl1 thresholds on volfrac to hide solid / cut cells:
+#   f1 threshold : keep only cells with volfrac > 0.5 (fluid)
+# The scene then renders from that pipeline so the embedded body appears as
+# empty space. Remove the pipeline to see the full domain including solid.
+-
+  action: "add_pipelines"
+  pipelines:
+    pl1:
+      f1:
+        type: "threshold"
+        params:
+          field: "volfrac"
+          min_value: 0.5
+-
+  action: "add_scenes"
+  scenes:
+    s1:
+      plots:
+        p1:
+          type: "pseudocolor"
+          pipeline: "pl1"
+          field: "vy"
+          color_table:
+            name: "Viridis"
+      image_prefix: "insitu_vy_%07d"

@@ -1,0 +1,10 @@
+# Regression test: the 3-D plane Poiseuille channel of `inputs3d` (periodic in x and y,
+# NoSlip walls in z, body force along x, D3Q19), started with the iterative initialization
+# (init.strategy = relax) instead of the one-shot equilibrium start. Everything else,
+# including the test.* limits main.cpp checks at the end, comes from `inputs3d`. See
+# `inputs_relax` for the 2-D version and what it checks. Measured: final profile error
+# 5.08e-4 of U_max, as for `inputs3d`.
+
+FILE = inputs3d
+
+init.strategy = relax

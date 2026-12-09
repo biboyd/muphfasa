@@ -16,6 +16,49 @@ namespace muphfasa {
 template <int NDIM, int NQ>
 struct LatticeDescriptor;
 
+// ── D2Q5 ──────────────────────────────────────────────────────────────────
+//   q:  0   1   2   3   4
+// (cx): 0   1   0  -1   0
+// (cy): 0   0   1   0  -1
+template <>
+struct LatticeDescriptor<2, 5>
+{
+    static constexpr int D = 2;
+    static constexpr int Q = 5;
+    static constexpr amrex::Real cs2    = amrex::Real(1.0) / amrex::Real(3.0);
+    static constexpr amrex::Real cs2inv = amrex::Real(3.0);
+    static constexpr int nGhost = 1;
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr int cx(int q) noexcept {
+        constexpr int d[5] = { 0, 1, 0, -1, 0 };
+        return d[q];
+    }
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr int cy(int q) noexcept {
+        constexpr int d[5] = { 0, 0, 1, 0, -1 };
+        return d[q];
+    }
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr amrex::Real weights(int q) noexcept {
+        constexpr amrex::Real d[5] = {
+            amrex::Real(1.0/3.0),
+            amrex::Real(1.0/6.0),  amrex::Real(1.0/6.0),
+            amrex::Real(1.0/6.0),  amrex::Real(1.0/6.0),
+        };
+        return d[q];
+    }
+
+    // opposite[q]: index r such that c_r = -c_q  (used in bounce-back BCs)
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr int opposite(int q) noexcept {
+        constexpr int d[5] = { 0, 3, 4, 1, 2 };
+        return d[q];
+    }
+};
+
 // ── D2Q9 ──────────────────────────────────────────────────────────────────
 //   q:  0   1   2   3   4   5   6   7   8
 // (cx): 0   1   0  -1   0   1  -1  -1   1
@@ -263,6 +306,7 @@ struct LatticeDescriptor<3, 27>
 };
 
 // ── Convenience aliases ────────────────────────────────────────────────────
+using D2Q5  = LatticeDescriptor<2,  5>;
 using D2Q9  = LatticeDescriptor<2,  9>;
 using D3Q15 = LatticeDescriptor<3, 15>;
 using D3Q19 = LatticeDescriptor<3, 19>;

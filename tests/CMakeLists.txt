@@ -15,6 +15,7 @@ set(SOLVER_SOURCES_NO_MAIN
     ${CMAKE_SOURCE_DIR}/src/LBM/Equilibrium.cpp
     ${CMAKE_SOURCE_DIR}/src/LBM/Streaming.cpp
     ${CMAKE_SOURCE_DIR}/src/LBM/Collision.cpp
+    ${CMAKE_SOURCE_DIR}/src/LBM/Initialization.cpp
     ${CMAKE_SOURCE_DIR}/src/LBM/BoundaryConditions.cpp
     ${CMAKE_SOURCE_DIR}/src/LBM/Units.cpp
     ${CMAKE_SOURCE_DIR}/src/Geometry/GeometryHandler.cpp
@@ -47,6 +48,7 @@ set(UNIT_TEST_NAMES
     test_insitu
     test_macro_ghosts
     test_eb_links
+    test_init_relax
 )
 
 foreach(test_name IN LISTS UNIT_TEST_NAMES)
@@ -127,8 +129,11 @@ add_regression_analysis_test(couette)
 if(muphfasa_DIM EQUAL 2)
     add_regression_analysis_test(tgv2d ${CMAKE_CURRENT_SOURCE_DIR}/regression/tgv2d/InitData.cpp)
     add_regression_analysis_test(lid2d)
+    # iterative (fixed-velocity) initialization on a velocity-only Taylor-Green start;
+    # own InitData.cpp (rho = 1), reuses ../tgv2d/TgvAnalytic.H
+    add_regression_analysis_test(init_relax_tgv ${CMAKE_CURRENT_SOURCE_DIR}/regression/init_relax_tgv/InitData.cpp)
 else()
-    message(STATUS "Skipping 2D-only regression tests (tgv2d, lid2d) in a ${muphfasa_DIM}D build")
+    message(STATUS "Skipping 2D-only regression tests (tgv2d, lid2d, init_relax_tgv) in a ${muphfasa_DIM}D build")
 endif()
 # cylinder2d needs an embedded boundary (muphfasa_ENABLE_EB) and is 2D only. It
 # supplies its own EBFunc.cpp (the cylinder), overriding the default box. Same
@@ -154,6 +159,15 @@ if(muphfasa_ENABLE_EB)
 else()
     message(STATUS "Skipping pipe_poiseuille regression test (needs muphfasa_ENABLE_EB)")
 endif()
+# init_relax_pipe: iterative initialization of the forced EB pipe (3-D, needs EB). Own
+# InitData.cpp (analytic profile); the pipe geometry is pipe_poiseuille's EBFunc.cpp.
+if(muphfasa_ENABLE_EB AND muphfasa_DIM EQUAL 3)
+    add_regression_analysis_test(init_relax_pipe
+        ${CMAKE_CURRENT_SOURCE_DIR}/regression/init_relax_pipe/InitData.cpp
+        ${CMAKE_CURRENT_SOURCE_DIR}/regression/pipe_poiseuille/EBFunc.cpp)
+else()
+    message(STATUS "Skipping init_relax_pipe regression test (needs muphfasa_ENABLE_EB and a 3D build)")
+endif()
 add_regression_analysis_test(poiseuille)
 # Same executable, inflow / PressureOutlet configuration (inputs_inflow in 2D,
 # inputs3d_inflow in 3D).
@@ -167,4 +181,19 @@ add_test(
     COMMAND $<TARGET_FILE:test_poiseuille> ${poiseuille_inflow_input}
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/regression/poiseuille
 )
+# Same executable, periodic channel started with init.strategy = relax (inputs_relax /
+# inputs3d_relax include inputs / inputs3d and only switch the initialization).
+if(muphfasa_DIM EQUAL 3)
+    set(poiseuille_relax_input inputs3d_relax)
+else()
+    set(poiseuille_relax_input inputs_relax)
+endif()
+add_test(
+    NAME regression_poiseuille_relax
+    COMMAND $<TARGET_FILE:test_poiseuille> ${poiseuille_relax_input}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/regression/poiseuille
+)
+# The three poiseuille runs write the same plotfile names into the same directory.
+set_tests_properties(regression_poiseuille regression_poiseuille_inflow regression_poiseuille_relax
+                     PROPERTIES RESOURCE_LOCK poiseuille_dir)
 add_regression_analysis_test(uniform_force)

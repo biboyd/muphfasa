@@ -140,8 +140,7 @@ void GeometryHandler<LatticeTag>::setSolid(amrex::MultiFab& mf, amrex::Real val)
         auto const& a = mf.array(mfi);
         amrex::ParallelFor(bx, ncomp, [=] AMREX_GPU_DEVICE (int i, int j, int k, int n) noexcept
         {
-            if (t(i, j, k).isCovered()) { a(i, j, k, n) = val; }
-            else if (t(i, j, k).isSingleValued() && ebIsSolid(vf(i,j,k))) { a(i, j, k, n) = val; }
+            if (ebIsSolidNode(t(i, j, k), vf(i, j, k))) { a(i, j, k, n) = val; }
         });
     }
     amrex::Gpu::streamSynchronize();

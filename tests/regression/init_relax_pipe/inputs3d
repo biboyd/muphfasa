@@ -1,0 +1,63 @@
+# Regression test: iterative (fixed-velocity) initialization of body-force-driven
+# Poiseuille flow in a circular pipe bounded by an EMBEDDED-BOUNDARY wall
+# (D3Q19 + Guo forcing + Bouzidi walls + periodic x). Same geometry and numbers
+# as ../pipe_poiseuille/inputs3d; InitData.cpp prescribes the analytic profile
+#   u(r) = F/(4 nu) (R^2 - r^2),   U_max = F R^2/(4 nu) = 0.05
+# and main.cpp compares init.strategy = equilibrium against relax. Run with
+# lbm.lattice_type=D3Q15 / D3Q27 on the command line for the other lattices.
+
+grid.ncells      = 4 20 20     # Nx Ny Nz; dx = 0.05 in every direction
+grid.max_grid_size = 32
+grid.n_ghost     = 1
+
+sim.max_step     = 400
+sim.stop_time    = -1.0
+
+lbm.lattice_type = D3Q19
+lbm.tau          = 0.8         # nu_lat = 0.1
+
+units.ref_length    = 1.0
+units.ref_velocity  = 1.0
+units.ref_density   = 1.0
+units.Re            = 20.0
+
+# F_lat = a dt^2/dx = 0.625 * 0.005^2/0.05 = 3.125e-4.
+forcing.accel = 0.625 0.0 0.0
+
+bc.lo_type = Periodic  NoSlip  NoSlip
+bc.hi_type = Periodic  NoSlip  NoSlip
+
+geometry.use_eb  = 1
+geometry.prob_lo = 0.0  0.0  0.0
+geometry.prob_hi = 0.2  1.0  1.0
+
+# Pipe: radius 0.4 (= 8 cells), axis along x through (y,z) = (0.515, 0.485)
+eb.radius = 0.4
+eb.center = 0.0  0.515  0.485
+
+amr.plot_int        = 0
+amr.chk_int         = 0
+amr.plot_file       = plt
+amr.check_file      = chk
+
+# relaxation settings (init.strategy is set by main.cpp for each of its two runs).
+# The Bouzidi walls do not conserve mass exactly, so the held-velocity iteration has no
+# exact fixed point: the mean density keeps creeping (~3e-7 per pseudo-step here) and drags
+# the velocity with it by ~1e-10 per check. tol is therefore set above that creep.
+init.tol            = 1e-9
+init.max_iter       = 20000
+init.check_interval = 10
+
+# main.cpp checks (see its header). Measured with these inputs (D3Q19): the one-shot start
+# reports the core velocity 1.04e-2 U_max off at t=0, the relaxed start ~1e-15; peak profile
+# error ratio relax/equilibrium 0.93; relaxation converges in ~620 pseudo-steps and changes
+# the fluid mass by 1.7e-4 (Bouzidi creep).
+test.nsteps         = 300
+test.sample_int     = 10
+test.mass_tol       = 1.0e-3
+test.core_tol       = 1.0e-12
+test.eq_core_min    = 1.0e-3
+test.max_rel_err    = 3.0e-2
+test.l2_rel_err     = 3.0e-2
+test.max_transverse = 1.0e-3
+test.err_peak_ratio = 1.25
