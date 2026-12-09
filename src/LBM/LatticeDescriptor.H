@@ -31,19 +31,19 @@ struct LatticeDescriptor<2, 5>
 
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     static constexpr int cx(int q) noexcept {
-        constexpr int d[9] = { 0, 1, 0, -1, 0 };
+        constexpr int d[5] = { 0, 1, 0, -1, 0 };
         return d[q];
     }
 
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     static constexpr int cy(int q) noexcept {
-        constexpr int d[9] = { 0, 0, 1, 0, -1 };
+        constexpr int d[5] = { 0, 0, 1, 0, -1 };
         return d[q];
     }
 
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     static constexpr amrex::Real weights(int q) noexcept {
-        constexpr amrex::Real d[9] = {
+        constexpr amrex::Real d[5] = {
             amrex::Real(1.0/3.0),
             amrex::Real(1.0/6.0),  amrex::Real(1.0/6.0),
             amrex::Real(1.0/6.0),  amrex::Real(1.0/6.0),
@@ -54,7 +54,7 @@ struct LatticeDescriptor<2, 5>
     // opposite[q]: index r such that c_r = -c_q  (used in bounce-back BCs)
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     static constexpr int opposite(int q) noexcept {
-        constexpr int d[9] = { 0, 3, 4, 1, 2 };
+        constexpr int d[5] = { 0, 3, 4, 1, 2 };
         return d[q];
     }
 };

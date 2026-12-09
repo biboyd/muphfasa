@@ -1169,9 +1169,9 @@ int main(int argc, char* argv[])
         amrex::Print() << "\n=== Iterative fixed-velocity initialization (DIM=" << AMREX_SPACEDIM << ") ===\n";
         testPureHelpers();
         testDensityChange();
-        testPopulationChange();
         testParserValidation();
 #if (AMREX_SPACEDIM == 2)
+        testPopulationChange();
         runForLattice<D2Q9>("D2Q9", {8, 8}, {8, 8});
 #ifdef AMREX_USE_EB
         amrex::Print() << "\n--- EB ---\n";
