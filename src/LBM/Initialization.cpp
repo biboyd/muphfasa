@@ -805,9 +805,12 @@ RelaxResult relaxFixedVelocity(amrex::MultiFab&                   fin,
         if (!check_now) { continue; }
         // population change of this pseudo-step: fin = new, fout = prev/old post-collision state
         amrex::Real d_f;
+#ifdef AMREX_USE_EB
         if (geom_handler.hasEB()){
             d_f = relaxPopulationChange<LatticeTag>(fin, fout, geom_handler.EBFactory());
-        } else {
+        } else 
+#endif
+        {
             d_f = relaxPopulationChange<LatticeTag>(fin, fout);
         }
 
