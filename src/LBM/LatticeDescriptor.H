@@ -19,6 +19,22 @@ namespace muphfasa {
 template <int NDIM, int NQ>
 struct LatticeDescriptor;
 
+// ── IntVect velocity accessor (CRTP helper) ────────────────────────────────
+// Explicit specialisations below do not inherit from the primary template, so
+// c() is provided by this base instead of being repeated in every lattice.
+template <typename Derived>
+struct LatticeCVelocity
+{
+    // c(q): velocity c_q as an IntVect (AMREX_SPACEDIM components), so that
+    // `iv + c(q)` / `iv - c(q)` is the neighbour a population streams from/to.
+    // The if constexpr keeps cz(q) out of 2D specialisations, which have no cz.
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static amrex::IntVect c(int q) noexcept
+    {
+        return amrex::IntVect{AMREX_D_DECL(Derived::cx(q), Derived::cy(q), Derived::cz(q))};
+    }
+};
+
 // ── D2Q5 ──────────────────────────────────────────────────────────────────
 // Rest + 4 axis-aligned velocities, no diagonals. Its 4th-order moment
 // sum_q w_q c_x^2 c_y^2 is 0 (not cs^4) and the shear flux sum_q c_x c_y f_q
@@ -30,6 +46,7 @@ struct LatticeDescriptor;
 // (cy): 0   0   1   0  -1
 template <>
 struct LatticeDescriptor<2, 5>
+    : LatticeCVelocity<LatticeDescriptor<2, 5>>
 {
     static constexpr int D = 2;
     static constexpr int Q = 5;
@@ -59,13 +76,6 @@ struct LatticeDescriptor<2, 5>
         return d[q];
     }
 
-    // c(q): velocity c_q as an IntVect (AMREX_SPACEDIM components), so that
-    // `iv + c(q)` / `iv - c(q)` is the neighbour a population streams from/to.
-    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-    static amrex::IntVect c(int q) noexcept {
-        return amrex::IntVect{AMREX_D_DECL(cx(q), cy(q), 0)};
-    }
-
     // opposite[q]: index r such that c_r = -c_q  (used in bounce-back BCs)
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     static constexpr int opposite(int q) noexcept {
@@ -80,6 +90,7 @@ struct LatticeDescriptor<2, 5>
 // (cy): 0   0   1   0  -1   1   1  -1  -1
 template <>
 struct LatticeDescriptor<2, 9>
+    : LatticeCVelocity<LatticeDescriptor<2, 9>>
 {
     static constexpr int D = 2;
     static constexpr int Q = 9;
@@ -111,13 +122,6 @@ struct LatticeDescriptor<2, 9>
         return d[q];
     }
 
-    // c(q): velocity c_q as an IntVect (AMREX_SPACEDIM components), so that
-    // `iv + c(q)` / `iv - c(q)` is the neighbour a population streams from/to.
-    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-    static amrex::IntVect c(int q) noexcept {
-        return amrex::IntVect{AMREX_D_DECL(cx(q), cy(q), 0)};
-    }
-
     // opposite[q]: index r such that c_r = -c_q  (used in bounce-back BCs)
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     static constexpr int opposite(int q) noexcept {
@@ -136,6 +140,7 @@ struct LatticeDescriptor<2, 9>
 //  Weights: w0=2/9, w1-6=1/9, w7-14=1/72
 template <>
 struct LatticeDescriptor<3, 15>
+    : LatticeCVelocity<LatticeDescriptor<3, 15>>
 {
     static constexpr int D = 3;
     static constexpr int Q = 15;
@@ -176,13 +181,6 @@ struct LatticeDescriptor<3, 15>
         return d[q];
     }
 
-    // c(q): velocity c_q as an IntVect (AMREX_SPACEDIM components), so that
-    // `iv + c(q)` / `iv - c(q)` is the neighbour a population streams from/to.
-    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-    static amrex::IntVect c(int q) noexcept {
-        return amrex::IntVect{AMREX_D_DECL(cx(q), cy(q), cz(q))};
-    }
-
     // opposite[q]: index r such that c_r = -c_q  (used in bounce-back BCs)
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     static constexpr int opposite(int q) noexcept {
@@ -201,6 +199,7 @@ struct LatticeDescriptor<3, 15>
 //  Weights: w0=1/3, w1-6=1/18, w7-18=1/36
 template <>
 struct LatticeDescriptor<3, 19>
+    : LatticeCVelocity<LatticeDescriptor<3, 19>>
 {
     static constexpr int D = 3;
     static constexpr int Q = 19;
@@ -243,13 +242,6 @@ struct LatticeDescriptor<3, 19>
         return d[q];
     }
 
-    // c(q): velocity c_q as an IntVect (AMREX_SPACEDIM components), so that
-    // `iv + c(q)` / `iv - c(q)` is the neighbour a population streams from/to.
-    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-    static amrex::IntVect c(int q) noexcept {
-        return amrex::IntVect{AMREX_D_DECL(cx(q), cy(q), cz(q))};
-    }
-
     // opposite[q]: index r such that c_r = -c_q  (used in bounce-back BCs)
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     static constexpr int opposite(int q) noexcept {
@@ -268,6 +260,7 @@ struct LatticeDescriptor<3, 19>
 //  Weights: w0=8/27, w1-6=2/27, w7-18=1/54, w19-26=1/216
 template <>
 struct LatticeDescriptor<3, 27>
+    : LatticeCVelocity<LatticeDescriptor<3, 27>>
 {
     static constexpr int D = 3;
     static constexpr int Q = 27;
@@ -327,13 +320,6 @@ struct LatticeDescriptor<3, 27>
             amrex::Real(1.0/216.0), amrex::Real(1.0/216.0)  // q=25,26: (-1,1,1), (1,-1,-1)
         };
         return d[q];
-    }
-
-    // c(q): velocity c_q as an IntVect (AMREX_SPACEDIM components), so that
-    // `iv + c(q)` / `iv - c(q)` is the neighbour a population streams from/to.
-    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-    static amrex::IntVect c(int q) noexcept {
-        return amrex::IntVect{AMREX_D_DECL(cx(q), cy(q), cz(q))};
     }
 
     // opposite[q]: index r such that c_r = -c_q  (used in bounce-back BCs)
