@@ -45,6 +45,10 @@
 #include <AMReX_Array4.H>
 #include <AMReX_IntVect.H>
 
+#ifdef AMREX_USE_EB
+#include <AMReX_EBCellFlag.H>
+#endif
+
 #include <string>
 
 namespace muphfasa {
@@ -59,6 +63,17 @@ bool ebIsSolid(amrex::Real vfrac) noexcept
 {
     return vfrac <= amrex::Real(0.5);
 }
+
+#ifdef AMREX_USE_EB
+// Node type of a cell from the factory's cell flag and volume fraction: covered cells
+// and cut cells with vfrac <= 1/2 (ebIsSolid) are solid nodes, regular cells and the
+// other cut cells are fluid nodes.
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+bool ebIsSolidNode(amrex::EBCellFlag const& flag, amrex::Real vfrac) noexcept
+{
+    return flag.isCovered() || (flag.isSingleValued() && ebIsSolid(vfrac));
+}
+#endif
 
 enum class EBWallModel { Bouzidi, Halfway };
 

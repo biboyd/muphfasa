@@ -188,7 +188,7 @@ void pullCollideFusedMF(const amrex::MultiFab& fin_mf,
 #ifdef AMREX_USE_EB
 // EB variants of the fused kernels. `type` is the factory's EBCellFlag Array4:
 // covered cells are solid nodes and are skipped, regular cells are fluid, and
-// singlevalued cells are solid iff vfrac <= 1/2 (ebIsSolid EBClassify.H). Solid cells of
+// singlevalued cells are solid iff vfrac <= 1/2 (ebIsSolidNode, EBClassify.H). Solid cells of
 // fout are not written by these kernels.
 //
 template <typename LatticeTag, typename CollisionModel, typename Force>

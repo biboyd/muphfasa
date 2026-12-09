@@ -120,6 +120,14 @@ private:
 
     // ── Private helpers ───────────────────────────────────────────────────
     void setInitialConditions();
+    // init.strategy = relax: hands the equilibrium seed to relaxFixedVelocity
+    // (LBM/Initialization.H) with the initData() velocity as target, then refreshes
+    // m_rho / m_vel (lattice units). Called from setInitialConditions(), fresh starts
+    // only. Never touches m_time, m_start_step or m_macro_update_step.
+    void relaxInitialConditions();
+    // m_rho / m_vel (lattice units, ghost cells filled) from the current m_fin; streams
+    // into m_fout as scratch. Shared by updateMacroscopic() and relaxInitialConditions().
+    void computeLatticeMacroscopic();
     void restartFromCheckpoint(const std::string& dir_name);
     void fillGhostCells();
     void fillMacroGhostCells();

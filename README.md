@@ -95,6 +95,33 @@ mpirun -n 4 ./muphfasa3d.gnu.MPI.ex example_inputs/inputs.3d
 
 Example inputs are in `example_inputs/` (`inputs.2d`, `inputs.3d`). Key parameters are documented there.
 
+## Initial conditions and iterative initialization
+
+`initData()` (`src/Simulation/InitData.cpp`, overridable per problem like `EBFunc.cpp`) supplies the target density and velocity. By default the distributions are built from them in one shot, `f = feq(rho, u)`. That state has no non-equilibrium part and a density that need not match the velocity, so it radiates acoustic waves and is wrong at walls.
+
+`init.strategy = relax` instead runs the Mei-style iterative initialization (Mei, Luo, Lallemand & d'Humieres 2006): pseudo-timesteps, with the boundary conditions, embedded boundaries and body force active, in which the velocity used for the equilibrium (and the Guo term) is held at the `initData()` target. Density and the non-equilibrium part adjust to it. No physical time passes (`time()` stays 0, the step counter is untouched) and it only runs on a fresh start; `amr.restart` ignores it.
+
+```
+init.strategy       = relax     # equilibrium (default) | relax
+init.tol            = 1e-10     # stop when the change of rho and u between two checks < tol (lattice units)
+init.max_iter       = 10000     # pseudo-step cap
+init.check_interval = 10        # pseudo-steps between checks
+init.final_reset    = 1         # afterwards pin the reported velocity to the target (mass and fneq kept)
+init.run_on_max     = 0         # 0: abort if max_iter is reached before tol is met; 1: warn and continue
+```
+
+- **Forcing, fixed point and `init.final_reset`.** The pseudo-step collides exactly like the production (Guo) collision evaluated at the target velocity, so a forced steady state whose velocity is the target is itself a fixed point and reports the target (the forced EB pipe does, to ~1e-15). A constant force moves the fixed point, not the stability of the iteration. Where the target does not balance the momentum equation the streamed velocity settles at an offset instead; with a body force and no momentum sink (a fully periodic box) it is exactly `u_target + F/(omega rho)`. The reset pass removes that offset without changing the mass: on the streamed populations it adds `feq(rho, u_target) - feq(rho, u_cur)` and pushes that correction back to the cells the populations come from, so the velocity reported after initialization (and seen by the first collision) is the target wherever the streaming sources are fluid cells. It is a no-op at an exact fixed point; its size is printed (a large one starts the run with a matching acoustic transient).
+- **Convergence.** It is judged on the change of the streamed velocity, of the density *shape* (its change about the mean) and of the populations over one pseudo-step with the density change scaled out (this catches kinetic modes that density and velocity do not show). Whether the mean density counts depends on what sets it:
+  - *anchored*, counted: a `PressureOutlet` fixes the level, or an `Inflow` / `InflowParabolic` fixes the mass flux (its bounce-back injects `rho_in U.n`; it pins the flux, not the level), so the mean has to settle;
+  - *conserved*, not counted: only periodic and wall faces, so the conserved mass fixes the mean. Bouzidi EB walls are not mass-conservative and let it creep slowly (as they do during a run);
+  - *open, unanchored*, not counted: a zero-gradient `Outflow` and no anchoring face, so nothing fixes the level.
+
+  When the mean is not counted but still changes by more than `init.tol` per check at the end, a warning names the likely cause (EB walls, or a net flux through the `Outflow`), and the seed and relaxed mean densities are always printed.
+- **Open boundaries need a compatible target.** The target's net mass flux through the open faces must vanish. With an `Inflow` the target must carry the inflow's mass flux: in an inflow / pressure-outlet channel the default quiescent target has no fixed point (the density piles up, a warning says so, and the relaxation aborts at `init.max_iter`); prescribe a flow-carrying target in `initData()`.
+- **Boundary conditions.** Moving walls and inflows inject momentum on every pseudo-step; this is intended, the iteration finds the consistent state. A too-tight `init.tol` together with `init.run_on_max = 0` aborts the run at initialization; raise `init.max_iter`, loosen `init.tol`, or set `init.run_on_max = 1`.
+- **Extending.** A new strategy is one value of `InitStrategy` (`src/LBM/Initialization.H`), one case in `SimulationImpl::setInitialConditions()` (no `default:`, so `-Wswitch` flags a missing case) and its kernels and driver in `src/LBM/Initialization.cpp` (the relaxation's loop, convergence test and reset pass are `relaxFixedVelocity()`; `SimulationImpl` only passes in its state, the target velocity and its ghost-cell fill).
+- `util/input_info` reports the settings and warns about combinations that do not do what they suggest.
+
 ## In situ visualization (Ascent)
 
 The solver can render images while it runs, using [Ascent](https://github.com/Alpine-DAV/ascent) through AMReX's Conduit Blueprint converter. It needs an Ascent install (built with MPI if the solver uses MPI), and is off unless the solver is built with it:
@@ -168,7 +195,7 @@ See [`tests/regression/cylinder2d/`](tests/regression/cylinder2d/) for a worked 
 
 ### Unit tests (`tests/unit/`)
 
-Unit tests cover lattices, equilibria, macroscopic moments, BC corners/edges, mass conservation, and forcing. They are **CMake-only** (each `test_*.cpp` is its own executable sharing the solver sources).
+Unit tests cover lattices, equilibria, macroscopic moments, BC corners/edges, mass conservation, forcing, and the iterative initialization (`test_init_relax`). They are **CMake-only** (each `test_*.cpp` is its own executable sharing the solver sources).
 
 ```sh
 # 3-D unit tests
@@ -193,10 +220,12 @@ build/tests/test_mass_conservation
 Each case has its own `GNUmakefile` (standalone, no MPI) and a CMake target. See per-case READMEs for physics and expected results:
 
 - [`couette/`](tests/regression/couette/) — transient Couette startup vs analytic
-- [`poiseuille/`](tests/regression/poiseuille/) — Poiseuille flow (body-force and inflow variants)
+- [`poiseuille/`](tests/regression/poiseuille/) — Poiseuille flow (body-force, inflow, and `init.strategy = relax` variants)
 - [`tgv2d/`](tests/regression/tgv2d/) — 2-D Taylor-Green vortex decay (2D only)
 - [`lid2d/`](tests/regression/lid2d/) — 2-D lid-driven cavity vs Ghia et al. (2D only)
 - [`uniform_force/`](tests/regression/uniform_force/) — periodic box with uniform Guo forcing
+- [`init_relax_tgv/`](tests/regression/init_relax_tgv/) — iterative initialization (`init.strategy = relax`) on a velocity-only Taylor-Green start: density/pressure error against the exact solution, relax vs the equilibrium start (2D only)
+- [`init_relax_pipe/`](tests/regression/init_relax_pipe/) — iterative initialization of the body-force-driven EB pipe (Guo forcing + Bouzidi walls + D3Q lattice); needs `USE_EB=TRUE` / `muphfasa_ENABLE_EB=ON` (3D only)
 - [`cylinder2d/`](tests/regression/cylinder2d/) — 2-D flow past a cylinder: Schafer & Turek (1996) benchmark 2D-1 (Re=20, parabolic `InflowParabolic` inlet; `C_D`, `C_L`, `L_r`) and vortex shedding (Re=100); embedded boundary, needs `USE_EB=TRUE` / `muphfasa_ENABLE_EB=ON` (2D only)
 - [`pipe_poiseuille/`](tests/regression/pipe_poiseuille/) — 2-D channel / 3-D circular pipe Poiseuille flow with EB walls; needs `USE_EB=TRUE` / `muphfasa_ENABLE_EB=ON`
 

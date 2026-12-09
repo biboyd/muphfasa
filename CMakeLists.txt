@@ -69,6 +69,7 @@ set(MUPHFASA_SOURCES
     src/LBM/Equilibrium.cpp
     src/LBM/Streaming.cpp
     src/LBM/Collision.cpp
+    src/LBM/Initialization.cpp
     src/LBM/BoundaryConditions.cpp
     src/LBM/Units.cpp
     src/Geometry/GeometryHandler.cpp

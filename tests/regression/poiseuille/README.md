@@ -26,15 +26,26 @@ outranks `Inflow` at the inlet/wall corners the diagonal populations lose their 
 correction, so the delivered flux is `Uin (1 - 1/(3H))`; the inputs set
 `Uin = U_mean 3H/(3H-1)` and the test asserts this.
 
+## Iterative-initialization variant
+`inputs_relax` (2D) and `inputs3d_relax` (3D) include `inputs` / `inputs3d` (ParmParse
+`FILE =`) and only set `init.strategy = relax`: the run starts from the iterative
+fixed-velocity initialization instead of `f = feq(rho, u)` and must pass the same final
+checks. The target is the default quiescent `initData()`, so the relaxation converges in about
+30 pseudo-steps; the final profile error is 5.08e-4 of U_max, as for the plain inputs. This is a
+consistency check of the relax path with forcing and walls; the accuracy-oriented checks of the
+initialization are `tests/regression/init_relax_tgv` and `tests/regression/init_relax_pipe`.
+
 ## Build and run
 ```sh
 # GNUMake (from this directory — defaults to DIM=2, no MPI)
 make DIM=2                  # -> test_poiseuille2d.gnu.ex
 ./test_poiseuille2d.gnu.ex inputs
 ./test_poiseuille2d.gnu.ex inputs_inflow   # Inflow / PressureOutlet
+./test_poiseuille2d.gnu.ex inputs_relax    # started with init.strategy = relax
 make DIM=3                  # -> test_poiseuille3d.gnu.ex
 ./test_poiseuille3d.gnu.ex inputs3d      # lbm.lattice_type=D3Q15/D3Q27 for the others
 ./test_poiseuille3d.gnu.ex inputs3d_inflow
+./test_poiseuille3d.gnu.ex inputs3d_relax
 
 # CMake (from repo root)
 cmake -S . -B build2d -Dmuphfasa_DIM=2 -Dmuphfasa_BUILD_TESTS=ON

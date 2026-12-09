@@ -1,0 +1,119 @@
+name: Init-relax regression
+
+# Iterative (fixed-velocity) initialization, init.strategy = relax, against the
+# one-shot equilibrium start:
+#   tgv      : 2-D Taylor-Green start with the velocity prescribed and rho = 1; the
+#              density/pressure error against the exact solution must be a small
+#              fraction of the equilibrium start's (tests/regression/init_relax_tgv).
+#   pipe     : 3-D body-force-driven Poiseuille flow in an embedded-boundary pipe
+#              (Guo forcing + Bouzidi walls + D3Q19); tests/regression/init_relax_pipe.
+# Each program runs both strategies itself and exits nonzero when a check fails.
+# The unit tests (tests/unit/test_init_relax.cpp) run in unit-tests.yml.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'tests/regression/init_relax_tgv/**'
+      - 'tests/regression/init_relax_pipe/**'
+      - 'tests/regression/pipe_poiseuille/EBFunc.cpp'
+      - 'tests/regression/tgv2d/TgvAnalytic.H'
+      - 'external/amrex'
+      - '.github/workflows/init_relax-regression.yml'
+  pull_request:
+    paths:
+      - 'src/**'
+      - 'tests/regression/init_relax_tgv/**'
+      - 'tests/regression/init_relax_pipe/**'
+      - 'tests/regression/pipe_poiseuille/EBFunc.cpp'
+      - 'tests/regression/tgv2d/TgvAnalytic.H'
+      - 'external/amrex'
+      - '.github/workflows/init_relax-regression.yml'
+  workflow_dispatch:
+
+jobs:
+  tgv:
+    name: TGV velocity-only start (2-D)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository (with AMReX submodule)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Install ccache
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ccache
+
+      - name: Resolve AMReX submodule commit (cache key)
+        id: amrex
+        run: echo "sha=$(git -C external/amrex rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache ccache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.ccache
+          key: init-relax-tgv-ccache-${{ runner.os }}-amrex-${{ steps.amrex.outputs.sha }}
+          restore-keys: |
+            init-relax-tgv-ccache-${{ runner.os }}-amrex-
+
+      - name: Configure ccache
+        run: |
+          echo "/usr/lib/ccache" >> "$GITHUB_PATH"
+          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+
+      - name: Build test_init_relax_tgv (2-D)
+        working-directory: tests/regression/init_relax_tgv
+        run: make -j"$(nproc)"
+
+      - name: Run (equilibrium vs relax)
+        working-directory: tests/regression/init_relax_tgv
+        run: ./test_init_relax_tgv2d.gnu.ex inputs
+
+  pipe:
+    name: Forced EB pipe (3-D, USE_EB=TRUE)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository (with AMReX submodule)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Install ccache
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ccache
+
+      - name: Resolve AMReX submodule commit (cache key)
+        id: amrex
+        run: echo "sha=$(git -C external/amrex rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache ccache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.ccache
+          key: init-relax-pipe-ccache-${{ runner.os }}-amrex-${{ steps.amrex.outputs.sha }}
+          restore-keys: |
+            init-relax-pipe-ccache-${{ runner.os }}-amrex-
+
+      - name: Configure ccache
+        run: |
+          echo "/usr/lib/ccache" >> "$GITHUB_PATH"
+          echo "CCACHE_DIR=$HOME/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+
+      - name: Build test_init_relax_pipe (3-D, USE_EB=TRUE)
+        working-directory: tests/regression/init_relax_pipe
+        run: make -j"$(nproc)" DIM=3
+
+      - name: Run D3Q19 (equilibrium vs relax)
+        working-directory: tests/regression/init_relax_pipe
+        run: ./test_init_relax_pipe3d.gnu.ex inputs3d
+

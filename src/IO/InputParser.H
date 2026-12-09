@@ -86,6 +86,32 @@ public:
     // so do not pair it with forcing.
     amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> forcingAccel() const;
 
+    // ── Initialization (init.*) ───────────────────────────────────────────
+    // How the distributions are built from the target (rho, u) of initData():
+    //   init.strategy       = equilibrium (default) | relax
+    //                         equilibrium: f = feq(rho, u) in one shot.
+    //                         relax: Mei-style iteration (Mei et al. 2006): pseudo-timesteps
+    //                         (BCs, EB and body force included) with the velocity held at the
+    //                         initData() target, until the density stops changing. No physical
+    //                         time passes; fresh starts only (ignored on amr.restart).
+    // The keys below only matter for init.strategy = relax:
+    //   init.max_iter       = 10000   maximum number of pseudo-steps (>= 1)
+    //   init.tol            = 1e-10   stop when the change of rho and of the streamed velocity between two checks < tol, lattice units (> 0)
+    //   init.check_interval = 10      pseudo-steps between convergence checks (>= 1)
+    //   init.final_reset    = 1       after the loop pin the reported velocity to the target
+    //                                 (exact wherever the streaming sources are fluid cells; mass
+    //                                 and the non-equilibrium part are kept)
+    //   init.run_on_max     = 0       0: abort if max_iter is reached before tol is met
+    //                                 1: print a warning and carry on
+    // init.strategy is returned as written; InitStrategy parseInitStrategy() (LBM/Initialization.H)
+    // turns it into the enum and aborts on an unknown name.
+    std::string initStrategy()      const;
+    int         initMaxIter()       const;
+    amrex::Real initTol()           const;
+    int         initCheckInterval() const;
+    bool        initFinalReset()    const;
+    bool        initRunOnMax()      const;
+
     // ── Output ───────────────────────────────────────────────────────────
     int         plotInterval()       const;
     int         checkpointInterval() const;

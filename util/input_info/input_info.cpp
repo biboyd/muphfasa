@@ -356,6 +356,12 @@ int run(const std::string& input_file)
             }
         }
     }
+    {
+        const std::string strat = params.initStrategy();
+        if (strat != "equilibrium" && strat != "relax") {
+            errors.push_back(fmt("init.strategy = \"%s\": expected \"equilibrium\" or \"relax\"", strat.c_str()));
+        }
+    }
     if (!errors.empty()) { return reportErrors(input_file, errors); }
 
     // ---- read everything the solver reads ----
@@ -379,6 +385,14 @@ int run(const std::string& input_file)
     const auto Uin = params.Uinflow();
     const auto faceRho = params.faceDensity();
     const auto accel = params.forcingAccel();
+    const std::string initStrategy = params.initStrategy();
+    // the numeric init.* keys are only read (and validated) by the solver when it relaxes
+    const bool init_relax = (initStrategy == "relax");
+    const int initMaxIter = init_relax ? params.initMaxIter() : 0;
+    const Real initTol = init_relax ? params.initTol() : Real(0);
+    const int initCheckInt = init_relax ? params.initCheckInterval() : 0;
+    const bool initFinalReset = init_relax ? params.initFinalReset() : false;
+    const bool initRunOnMax = init_relax ? params.initRunOnMax() : false;
     const int plotInt = params.plotInterval();
     const int chkInt = params.checkpointInterval();
     const int insituInt = params.insituInterval();
@@ -497,6 +511,15 @@ int run(const std::string& input_file)
         adv.push_back({true, "forcing.accel is set together with a zero-gradient Outflow face.",
                        {"Outflow has no density anchor and drifts under body force with NoSlip walls; use PressureOutlet."}});
     }
+    if (init_relax && has_forcing) {
+        bool all_periodic = true;
+        for (const auto& n : bcNames) { if (n != "Periodic") { all_periodic = false; } }
+        if (all_periodic) {
+            adv.push_back({false, "init.strategy = relax with forcing.accel in an all-periodic domain.",
+                           {"There is no momentum sink, so the relaxed fixed point reports u_target + F/(omega rho).",
+                            "init.final_reset = 1 (default) pins the reported velocity to the target; with 0 it stays shifted."}});
+        }
+    }
     const Real bc_ratio = bc_speed_max / Uref;
 
     // ---- time stepping (mirrors the loop in src/main.cpp) ----
@@ -520,6 +543,10 @@ int run(const std::string& input_file)
     // helpers (IO/Checkpoint.cpp), so a mismatch reported here is one the solver
     // would abort on. The data files (<dir>/f_H, f_D_*) are not read.
     const std::string restartDir = params.restartFile();
+    if (init_relax && !restartDir.empty()) {
+        adv.push_back({false, "init.strategy = relax is set together with amr.restart.",
+                       {"Relaxation only runs on a fresh start; a restart loads the checkpoint as is and ignores init.*."}});
+    }
     bool restart_found = false;
     std::int64_t first_step = 0;
     double restart_time = 0.0;
@@ -620,6 +647,18 @@ int run(const std::string& input_file)
         row("forcing.accel", fmt("%s m/s^2  ->  lattice %s", joinArr(accel, "%.6g").c_str(), joinArr(al, "%.5g").c_str()));
     } else {
         row("forcing.accel", "none");
+    }
+
+    section("Initialization");
+    row("init.strategy", initStrategy);
+    if (init_relax) {
+        row("init.tol", fmt("%.6g  (change of rho and u between checks, lattice units)", initTol));
+        row("init.max_iter", fmt("%d  (check every %d pseudo-steps)", initMaxIter, initCheckInt));
+        row("init.final_reset", initFinalReset ? "1  (pin the reported velocity to the target after the loop)" : "0");
+        row("init.run_on_max", initRunOnMax ? "1  (warn and continue if max_iter is reached)"
+                                            : "0  (abort if max_iter is reached before tol is met)");
+    } else {
+        row("relaxation", "off (f = feq(rho, u) in one shot)");
     }
 
     section("Boundary conditions");

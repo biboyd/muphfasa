@@ -39,6 +39,18 @@ bc.hi_type = Periodic  NoSlip  Periodic
 # E.g. Poiseuille flow: periodic in x/y, NoSlip walls in z, force along x.
 # forcing.accel     = 0.125 0.0 0.0
 
+# ── Initialization (optional) ──────────────────────────────────────────────
+# By default f = feq(rho, u) from initData(). init.strategy = relax instead takes
+# pseudo-timesteps (BCs, EB and body force included) with the velocity held at the
+# initData() target, so density and the non-equilibrium part become consistent with
+# it (Mei et al. 2006). No physical time passes; ignored on amr.restart.
+# init.strategy       = relax     # equilibrium (default) | relax
+# init.tol            = 1e-10     # stop when the change of rho and u between checks < tol (lattice units)
+# init.max_iter       = 10000     # pseudo-step cap
+# init.check_interval = 10        # pseudo-steps between checks
+# init.final_reset    = 1         # pin the reported velocity to the target afterwards
+# init.run_on_max     = 0         # 0: abort if max_iter is hit before tol; 1: warn and continue
+
 # ── Output ─────────────────────────────────────────────────────────────────
 amr.plot_int        = 500
 amr.chk_int         = 2000

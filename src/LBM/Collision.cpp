@@ -70,8 +70,7 @@ void pullCollideFusedArr(const amrex::Box& box,
                     Force const& force)
 {
     amrex::ParallelFor(box, [=] AMREX_GPU_DEVICE(int i, int j, int k) {
-        if (type(i, j, k).isCovered()) { return; }
-        else if (type(i, j, k).isSingleValued() && ebIsSolid(vfrac(i,j,k))) { return; }
+        if (ebIsSolidNode(type(i, j, k), vfrac(i, j, k))) { return; }
         pullCollideFusedCell<LatticeTag, CollisionModel>(i, j, k, fstar_in_arr, fstar_out_arr, omega, force);
     });
 }

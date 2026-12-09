@@ -17,6 +17,7 @@
 #include "LBM/BoundaryConditions.H"
 #include "LBM/Collision.H"
 #include "LBM/Equilibrium.H"
+#include "LBM/Initialization.H"
 #include "LBM/LatticeDescriptor.H"
 #include "LBM/Macroscopic.H"
 #include "LBM/Streaming.H"
@@ -104,6 +105,11 @@ void SimulationImpl<LatticeTag, CollisionModel>::initialize()
     if (restart.empty()) {
         setInitialConditions();
     } else {
+        // the checkpoint already holds an evolved state: nothing to relax
+        if (parseInitStrategy(m_params.initStrategy()) != InitStrategy::Equilibrium) {
+            amrex::Print() << "init.strategy = " << m_params.initStrategy()
+                           << " is ignored on restart (amr.restart is set).\n";
+        }
         restartFromCheckpoint(restart);
     }
     fillGhostCells();
@@ -168,24 +174,7 @@ void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step, boo
     // only compute macro variables if they haven't been filled for
     // this timestep
     if (step > m_macro_update_step) {
-        // compute macroscopic NOTE: need to stream fstar_in first.
-        // This is kind of wasted computation
-        streamMF<LatticeTag>(m_fin, m_fout, m_geom);
-
-        if (!m_has_forcing) {
-            computeMacroscopic<LatticeTag>(m_fout, m_rho, m_vel);
-        }
-        else {
-            computeMacroscopic<LatticeTag>(m_fout, m_rho, m_vel, m_force_lat);
-        }
-#ifdef AMREX_USE_EB
-        // embedded solid nodes carry no physical state: rho = u = 0 there
-        if (m_geom_handler->hasEB()) {
-            m_geom_handler->zeroSolid(m_rho);
-            m_geom_handler->zeroSolid(m_vel);
-        }
-#endif
-        fillMacroGhostCells();
+        computeLatticeMacroscopic();
 
         // convert to physical units (ghost cells included)
         if (phys) {m_units->toPhysical(m_rho, m_vel);}
@@ -198,6 +187,29 @@ void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step, boo
     }
 #endif
 
+}
+
+template <typename LatticeTag, typename CollisionModel>
+void SimulationImpl<LatticeTag, CollisionModel>::computeLatticeMacroscopic()
+{
+    // the stored state is post-collision, so stream first (m_fout is scratch here).
+    // This is kind of wasted computation
+    streamMF<LatticeTag>(m_fin, m_fout, m_geom);
+
+    if (!m_has_forcing) {
+        computeMacroscopic<LatticeTag>(m_fout, m_rho, m_vel);
+    }
+    else {
+        computeMacroscopic<LatticeTag>(m_fout, m_rho, m_vel, m_force_lat);
+    }
+#ifdef AMREX_USE_EB
+    // embedded solid nodes carry no physical state: rho = u = 0 there
+    if (m_geom_handler->hasEB()) {
+        m_geom_handler->zeroSolid(m_rho);
+        m_geom_handler->zeroSolid(m_vel);
+    }
+#endif
+    fillMacroGhostCells();
 }
 
 template <typename LatticeTag, typename CollisionModel>
@@ -271,6 +283,58 @@ void SimulationImpl<LatticeTag, CollisionModel>::setInitialConditions()
     // finite initial state there. (updateMacroscopic streams over every cell,
     // so solid-cell populations are not preserved; fluid nodes never read
     // them except through the links fillEB rewrites every step.)
+    if (m_geom_handler->hasEB()) {
+        amrex::MultiFab::Copy(m_fout, m_fin, 0, 0, m_fin.nComp(), 0);
+    }
+#endif
+
+    // Strategy-specific refinement of the equilibrium seed. No `default:`, so
+    // -Wswitch flags a new InitStrategy that is not handled here.
+    switch (parseInitStrategy(m_params.initStrategy())) {
+        case InitStrategy::Equilibrium:
+            break;   // the seed is the initial state
+        case InitStrategy::FixedVelocityRelax:
+            relaxInitialConditions();
+            break;
+    }
+}
+
+template <typename LatticeTag, typename CollisionModel>
+void SimulationImpl<LatticeTag, CollisionModel>::relaxInitialConditions()
+{
+    BL_PROFILE("SimulationImpl::relaxInitialConditions()");
+
+    RelaxControl ctl;
+    ctl.max_iter       = m_params.initMaxIter();
+    ctl.tol            = m_params.initTol();
+    ctl.check_interval = m_params.initCheckInterval();
+    ctl.final_reset    = m_params.initFinalReset();
+    ctl.run_on_max     = m_params.initRunOnMax();
+    const auto bc_names = m_params.bcNames();
+    ctl.density_mode   = meanDensityMode({bc_names.begin(), bc_names.end()});
+
+    // Target velocity (lattice units). Snapshot it here, after the forced seeding in
+    // setInitialConditions() restored m_vel = u0.
+    amrex::MultiFab u_target(m_ba, m_dm, AMREX_SPACEDIM, 0);
+    amrex::MultiFab::Copy(u_target, m_vel, 0, 0, AMREX_SPACEDIM, 0);
+
+    // The loop, convergence test and reset pass live in relaxFixedVelocity (LBM/Initialization.H).
+    // It swaps m_fin / m_fout by value, so fillGhostCells() always acts on the current state.
+    // The body-force model is a compile-time policy, picked once here like in advance().
+    auto relax = [&](auto const& force) {
+        relaxFixedVelocity<LatticeTag, CollisionModel>(m_fin, m_fout, u_target, *m_geom_handler,
+                                                       m_omega, force, ctl, [this] { fillGhostCells(); });
+    };
+    if (m_has_forcing) { relax(GuoForce{m_force_lat}); }
+    else               { relax(NoForce{}); }
+
+    // Macroscopic fields of the relaxed state, left in lattice units. updateMacroscopic() is
+    // deliberately not used: its per-step cache and in-place conversion to SI would make
+    // writeOutput(0) skip the real update.
+    computeLatticeMacroscopic();
+
+#ifdef AMREX_USE_EB
+    // the fused kernels never write solid cells: both buffers must hold the same finite state there
     if (m_geom_handler->hasEB()) {
         amrex::MultiFab::Copy(m_fout, m_fin, 0, 0, m_fin.nComp(), 0);
     }
