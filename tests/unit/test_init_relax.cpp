@@ -501,6 +501,7 @@ void testDensityChange()
 }
 
 // relaxPopulationChange: one-step change of f with the local density change scaled out
+#if (AMREX_SPACEDIM == 2)
 void testPopulationChange()
 {
     amrex::Print() << "  relaxPopulationChange\n";
@@ -536,6 +537,8 @@ void testPopulationChange()
     checkLE(std::abs(relaxPopulationChange<D2Q5>(f_new, f_old) - 1e-4), 1e-15, "popchange",
             "a mass-neutral change of the populations is measured exactly");
 }
+
+#endif // AMREX_SPACEDIM == 2
 
 void testPureHelpers()
 {

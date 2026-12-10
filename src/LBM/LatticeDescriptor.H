@@ -17,7 +17,13 @@ namespace muphfasa {
 
 // ── Primary template (specialisations below) ───────────────────────────────
 template <int NDIM, int NQ>
-struct LatticeDescriptor;
+struct LatticeDescriptor
+{
+    static_assert(NDIM == AMREX_SPACEDIM,
+                  "Lattice dimension mismatch: D2Q5/D2Q9 require DIM=2; D3Q15/D3Q19/D3Q27 require DIM=3");
+    static_assert(NDIM != AMREX_SPACEDIM,
+                  "No LatticeDescriptor specialization for this D,Q in this build");
+};
 
 // ── IntVect velocity accessor (CRTP helper) ────────────────────────────────
 // Explicit specialisations below do not inherit from the primary template, so
@@ -27,13 +33,15 @@ struct LatticeCVelocity
 {
     // c(q): velocity c_q as an IntVect (AMREX_SPACEDIM components), so that
     // `iv + c(q)` / `iv - c(q)` is the neighbour a population streams from/to.
-    // The if constexpr keeps cz(q) out of 2D specialisations, which have no cz.
+    // AMREX_D_DECL selects the components for the enforced lattice dimension.
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     static amrex::IntVect c(int q) noexcept
     {
         return amrex::IntVect{AMREX_D_DECL(Derived::cx(q), Derived::cy(q), Derived::cz(q))};
     }
 };
+
+#if (AMREX_SPACEDIM == 2)
 
 // ── D2Q5 ──────────────────────────────────────────────────────────────────
 // Rest + 4 axis-aligned velocities, no diagonals. Its 4th-order moment
@@ -129,6 +137,8 @@ struct LatticeDescriptor<2, 9>
         return d[q];
     }
 };
+
+#else
 
 // ── D3Q15 ─────────────────────────────────────────────────────────────────
 // Krueger Table 3.4 — D3Q15 velocity set in explicit form
@@ -334,12 +344,17 @@ struct LatticeDescriptor<3, 27>
     }
 };
 
+#endif
+
 // ── Convenience aliases ────────────────────────────────────────────────────
+#if (AMREX_SPACEDIM == 2)
 using D2Q5  = LatticeDescriptor<2,  5>;
 using D2Q9  = LatticeDescriptor<2,  9>;
+#else
 using D3Q15 = LatticeDescriptor<3, 15>;
 using D3Q19 = LatticeDescriptor<3, 19>;
 using D3Q27 = LatticeDescriptor<3, 27>;
+#endif
 
 } // namespace muphfasa
 
