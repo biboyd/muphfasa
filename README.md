@@ -95,6 +95,34 @@ mpirun -n 4 ./muphfasa3d.gnu.MPI.ex example_inputs/inputs.3d
 
 Example inputs are in `example_inputs/` (`inputs.2d`, `inputs.3d`). Key parameters are documented there.
 
+## Collision models
+
+`lbm.collision_model` selects `BGK` (default), `TRT` or `MRT`. For every model the shear viscosity is set the same way, `nu = cs^2 (tau - 1/2)`, with `tau` from `lbm.tau` or derived from `lbm.u_lat` and `units.Re` / `units.nu_phys`.
+
+| Key | Models | Default | Meaning |
+|---|---|---|---|
+| `lbm.magic_param` | TRT, MRT | `0.25` | Magic parameter Λ = (τ⁺ − ½)(τ⁻ − ½), which sets ω⁻. `0.25` is the most stable choice; `0.1875` puts halfway bounce-back walls exactly midway, independent of viscosity |
+| `lbm.omega_minus` | TRT, MRT | — | ω⁻ directly (0 < ω⁻ < 2); give either this or `lbm.magic_param` |
+| `lbm.mrt.s_e`, `s_eps`, `s_pi`, `s_zeta`, `s_q`, `s_m`, `s_t` | MRT | ω⁺ (even classes: e, ε, π, ζ) / ω⁻ (odd classes: q, m, t) | Relaxation rates of the non-hydrodynamic moment classes (0 < s < 2). `s_pi` exists for D3Q19/D3Q27, `s_m` for D3Q15/19/27, `s_zeta` and `s_t` for D3Q27 only |
+
+- **TRT** relaxes the parts of f that are even and odd under c → −c with ω⁺ = 1/τ and ω⁻.
+- **MRT** relaxes each class of an orthogonal moment basis at its own rate: Lallemand & Luo for D2Q9, d'Humières et al. (2002) for D3Q15/D3Q19, and a tensor-product basis for D3Q27. With the default rates MRT is identical to TRT, only slower, so set the `lbm.mrt.s_*` keys to make it differ. Λ = 3/16 wall exactness in MRT needs `s_q` and `s_m` equal.
+- Body forces (Guo scheme) work with all three models.
+- `util/input_info` prints the resolved rates and checks these keys.
+
+## Output: plotfiles, checkpoints and job_info
+
+Every plotfile and checkpoint directory also gets a `job_info` text file, in the style of Castro and MAESTROeX. It records what the plotfile `Header` does not:
+- **Model:** the lattice, the collision model and the rates in use (`collision.*`), and the derived lattice units (`derived.*`).
+- **Run:** the command line and the input parameters you set (verbatim, so they can be reused as an inputs file).
+- **Build:** the muphfasa version, the git describe of muphfasa and AMReX, the compiler and flags, and the grid and boundary conditions.
+
+Build details come from AMReX's buildInfo in both build systems; GNUMake builds need `python3` and relink on every `make`.
+
+The file is yt-readable: `yt.load("plt0001000")` returns an `AMReXDataset` with the `key = value` lines in `ds.parameters`, and with per-axis periodicity from the `Prob.lo_bc` line. Units still have to be given through `units_override`.
+
+When restarting (`amr.restart`), the checkpoint's `job_info` is compared with the current inputs, and a warning lists any change of lattice, collision model or rates. Switching models mid-run is allowed.
+
 ## In situ visualization (Ascent)
 
 The solver can render images while it runs, using [Ascent](https://github.com/Alpine-DAV/ascent) through AMReX's Conduit Blueprint converter. It needs an Ascent install (built with MPI if the solver uses MPI), and is off unless the solver is built with it:

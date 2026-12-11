@@ -11,7 +11,9 @@ Lightweight, host-only tests for core LBM kernels and boundary conditions. Each 
 | `test_bc_corners` | BC coverage, source-cell correctness, corner/edge priority (`NoSlip > MovingWall > Inflow > Outflow`) |
 | `test_mass_conservation` | Closed-box mass conservation |
 | `test_forcing` | Guo forcing momentum update |
+| `test_collision_models` | BGK/TRT/MRT: reductions (TRT→BGK, MRT→TRT→BGK), conservation, stress relaxation at ω⁺, rate resolver messages, `viscosity()` |
 | `test_macro_ghosts` | Ghost cells of rho/u outside the domain match each BC's macroscopic rule (walls, inflow, outflow, pressure outlet, edge priority) |
+| `test_jobinfo` | job_info writer/reader: sections, `Prob.lo_bc`, `[*]` user-key marking, model entries round-trip |
 | `test_insitu` | In situ hook: `insitu.*` parsing, cadence, abort behaviour with/without Ascent |
 | `test_amr_convert` | AMR coarse/fine population conversion: round trip, ρ/u invariance, collide(pre) consistency |
 

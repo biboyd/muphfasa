@@ -15,6 +15,18 @@ force F, the steady state is
 spread are small. `sim.max_step` must be long enough to reach steady state
 (2.5 H^2/nu_lat in the shipped inputs).
 
+The mean-velocity check compares against the cell-centre mean of the exact profile,
+`(2/3) U_max + U_max/(3H^2)`, i.e. what an exact discrete solution has (in the inflow
+variant below, `Uin` fixes the mean to `(2/3) U_max` itself).
+
+## TRT / MRT variants
+With the TRT or MRT collision model and magic parameter 3/16, halfway bounce-back walls sit
+exactly midway between cell centres, so the steady solution reproduces the parabola to
+round-off (observed ~2e-11 relative to `U_max`; BGK's slip error at tau = 0.8 is 5e-4).
+CMake registers `regression_poiseuille_trt` and `regression_poiseuille_mrt`, which run
+`inputs` (`inputs3d` in 3D) with `lbm.collision_model=TRT|MRT lbm.magic_param=0.1875
+test.max_rel_err=1e-8`.
+
 ## Inflow / PressureOutlet variant
 `inputs_inflow` (2D) and `inputs3d_inflow` (3D, D3Q19) drive the same flow through a
 uniform `Inflow` at x=lo and a fixed-density `PressureOutlet` at x=hi (density from

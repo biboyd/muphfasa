@@ -23,6 +23,7 @@ struct LatticeDescriptor;
 template <>
 struct LatticeDescriptor<2, 9>
 {
+    static constexpr const char* name = "D2Q9";
     static constexpr int D = 2;
     static constexpr int Q = 9;
     static constexpr amrex::Real cs2    = amrex::Real(1.0) / amrex::Real(3.0);
@@ -72,6 +73,7 @@ struct LatticeDescriptor<2, 9>
 template <>
 struct LatticeDescriptor<3, 15>
 {
+    static constexpr const char* name = "D3Q15";
     static constexpr int D = 3;
     static constexpr int Q = 15;
     static constexpr amrex::Real cs2    = amrex::Real(1.0) / amrex::Real(3.0);
@@ -130,6 +132,7 @@ struct LatticeDescriptor<3, 15>
 template <>
 struct LatticeDescriptor<3, 19>
 {
+    static constexpr const char* name = "D3Q19";
     static constexpr int D = 3;
     static constexpr int Q = 19;
     static constexpr amrex::Real cs2    = amrex::Real(1.0) / amrex::Real(3.0);
@@ -190,6 +193,7 @@ struct LatticeDescriptor<3, 19>
 template <>
 struct LatticeDescriptor<3, 27>
 {
+    static constexpr const char* name = "D3Q27";
     static constexpr int D = 3;
     static constexpr int Q = 27;
     static constexpr amrex::Real cs2    = amrex::Real(1.0) / amrex::Real(3.0);

@@ -65,7 +65,8 @@ static amrex::Real totalMassRho(const amrex::MultiFab& rho)
 static void setupClosedBoxInputs(const std::vector<int>& ncells,
                                  int max_grid_size,
                                  const std::string& lattice,
-                                 amrex::Real tau = 1.0)
+                                 amrex::Real tau = 1.0,
+                                 const std::string& model = "BGK")
 {
     // Grid
     {
@@ -81,12 +82,12 @@ static void setupClosedBoxInputs(const std::vector<int>& ncells,
         pp.add("max_step", 50);
         pp.add("stop_time", -1.0);
     }
-    // LBM: pin tau directly so omega = 1/tau = 1.0 (mass-conserving BGK).
+    // LBM: pin tau directly (default 1, omega = 1/tau = 1.0 for BGK).
     {
         amrex::ParmParse pp("lbm");
         pp.add("lattice_type", lattice);
         pp.add("tau", tau);
-        // collision_model defaults to BGK via InputParser
+        pp.add("collision_model", model);
     }
     // Units: L_ref, U_ref, Re, rho_ref. With tau pinned, Re only sets the
     // derived u_lat via UnitConverter but must be non-zero.
@@ -130,9 +131,11 @@ static void setupClosedBoxInputs(const std::vector<int>& ncells,
 static void runMassConservationTest(const char* tag,
                                     const std::vector<int>& ncells,
                                     int max_grid_size,
-                                    const std::string& lattice)
+                                    const std::string& lattice,
+                                    const std::string& model = "BGK",
+                                    amrex::Real tau = 1.0)
 {
-    setupClosedBoxInputs(ncells, max_grid_size, lattice, 1.0);
+    setupClosedBoxInputs(ncells, max_grid_size, lattice, tau, model);
 
     // Mimic regression driver: InputParser -> makeSimulation -> initialize
     InputParser params;
@@ -154,7 +157,7 @@ static void runMassConservationTest(const char* tag,
     amrex::Print() << "  " << tag << " ncells ";
     for (auto n : ncells) { amrex::Print() << n << " "; }
     amrex::Print() << "max_grid " << max_grid_size
-                   << " lattice " << lattice
+                   << " lattice " << lattice << " " << model
                    << " m0=" << m0 << " m1=" << m1
                    << " rel drift=" << rel << "\n";
 
@@ -197,6 +200,20 @@ int main(int argc, char* argv[])
         runMassConservationTest("D3Q27 multi-box 8x8x8",
                                 std::vector<int>{8, 8, 8}, 4, "D3Q27");
 #endif
+        // TRT and MRT through the same driver path. tau = 0.8 (not 1): with the
+        // default magic parameter 1/4, tau = 1 gives omega- = omega+ and TRT
+        // would just be BGK. The box starts at rest, so this mainly checks
+        // that every model runs; test_collision_models checks conservation
+        // on non-equilibrium states.
+        for (const char* model : {"TRT", "MRT"}) {
+#if (AMREX_SPACEDIM == 2)
+            runMassConservationTest("D2Q9 two-box 8x8", std::vector<int>{8, 8}, 4, "D2Q9", model, 0.8);
+#else
+            runMassConservationTest("D3Q15 multi-box 8x8x8", std::vector<int>{8, 8, 8}, 4, "D3Q15", model, 0.8);
+            runMassConservationTest("D3Q19 multi-box 8x8x8", std::vector<int>{8, 8, 8}, 4, "D3Q19", model, 0.8);
+            runMassConservationTest("D3Q27 multi-box 8x8x8", std::vector<int>{8, 8, 8}, 4, "D3Q27", model, 0.8);
+#endif
+        }
         amrex::Print() << "All mass conservation tests passed.\n";
     }
     amrex::Finalize();

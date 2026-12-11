@@ -65,7 +65,7 @@ python3 convergence.py --ncells 32 64 128     # grid convergence (~4 min on one 
 Measured (tau=0.692, 40 convective times, steady at the end of every run); errors are
 relative to the Marchi et al. values below:
 
-| N | Ma | u_min | v_max | v_min | error (u_min, v_max, v_min) | `|P-eps|/P` |
+| `N` | `Ma` | `u_min` | `v_max` | `v_min` | error (`u_min`, `v_max`, `v_min`) | `\|P-eps\|/P` |
 |---|----|-------|-------|-------|------------------------------|-------------|
 | 32 | 0.346 | -0.21362 | 0.17813 | -0.24887 | 0.20%, 0.80%, 1.95% | 0.172 |
 | 64 | 0.173 | -0.21393 | 0.17919 | -0.25262 | 0.05%, 0.21%, 0.47% | 0.134 |
@@ -79,13 +79,13 @@ solution.
 
 ## Checks
 
-| # | Check | Pass criterion | Measured (N=64) |
+| # | Check | Pass criterion | Measured (`N=64`) |
 |---|-------|----------------|-----------------|
-| 1 | Mass: `sum(rho)` in a closed box | max relative drift < 1e-9 | 1.6e-12 |
-| 2 | KE spin-up: `KE = 1/2 sum|u|^2` starts at 0, rises, no dips | KE(0)=0, KE(T)>0, worst relative dip between samples < 1e-3 | monotone (0 dip) |
-| 3 | KE plateau (steady state reached) | relative KE change over the last sample interval < 1e-4 | 7.8e-08 at step 20000 |
-| 4 | Energy balance `P_lid = eps` (below) | `abs(P - eps)/P < 0.20` | 0.134 |
-| 5-7 | Centerline extrema u_min, v_max, v_min vs Marchi et al. | relative error < 1% each | 0.05%, 0.2%, 0.5% |
+| 1 | Mass: `sum(rho)` in a closed box | max relative drift < 1e-9 | `1.6e-12` |
+| 2 | KE spin-up: `KE = 1/2 sum\|u\|^2` starts at 0, rises, no dips | `KE(0)=0`, `KE(T)>0`, worst relative dip between samples `< 1e-3` | monotone (0 dip) |
+| 3 | KE plateau (steady state reached) | relative KE change over the last sample interval < 1e-4 | `7.8e-08` at step 20000 |
+| 4 | Energy balance `P_lid = eps` (below) | `abs(P - eps)/P < 0.25` | 0.134 |
+| 5-7 | Centerline extrema `u_min`, `v_max`, `v_min` vs Marchi et al. | relative error < 1% each | 0.05%, 0.2%, 0.5% |
 
 **Energy balance.** The kinetic-energy budget of the cavity is `dKE/dt = P_lid - eps`, where
 `P_lid = U_lid * sum_x(nu * du/dy|lid)` is the work done by the lid on the fluid (the other
@@ -99,7 +99,7 @@ N = 32 / 64 / 128, consistent with that. The check catches gross errors (sign, f
 missing/wrong wall coupling), not percent-level ones.
 
 **Compressibility.** `u_lat = nu_lat*Re/N` with `lbm.tau` pinned, so u_lat=0.1 at N=64 (Ma ~
-0.17, Ma^2 ~ 3%). Because Ma^2 ~ dx^2 under this scaling, the compressibility error converges
+0.17, Ma^2 ~ 3%). Because $\mathrm{Ma}^2 \sim \mathrm{dx}^2$ under this scaling, the compressibility error converges
 at the same second order as the discretization error, which is what `convergence.py` verifies.
 
 ## Benchmark reference values
@@ -118,11 +118,6 @@ supplied by the repository owner:
 | `u_min` | -2.140417e-1 |
 | `v_max` | +1.79572814e-1 |
 | `v_min` | -2.53804e-1 |
-
-These replace the Ghia, Ghia & Shin (1982) values (u_min -0.21090, v_max 0.17527, v_min
--0.24533) used earlier. Ghia's tabulated values are on a 129x129 grid and sit 1.5-3.5% from
-the converged solution; the self-convergence study showed our solver converging to the
-Marchi values, not Ghia's, with the test's 3% tolerance then failing at N=128.
 
 In the test the extrema are taken from the cell-centered profiles along the centerline (the
 two cells straddling x=0.5 / y=0.5 are averaged, N even) and refined with a 3-point

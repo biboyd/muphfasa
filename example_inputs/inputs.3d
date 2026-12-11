@@ -10,7 +10,11 @@ sim.stop_time      = -1.0
 
 # ── LBM ────────────────────────────────────────────────────────────────────
 lbm.lattice_type   = D3Q19      # D3Q15 | D3Q19 | D3Q27
-lbm.tau            = 0.65
+lbm.tau            = 0.65       # relaxation time, sets nu = cs2 (tau - 1/2)
+#lbm.collision_model = BGK      # BGK | TRT | MRT
+#lbm.magic_param     = 0.25     # TRT/MRT: (tau+ - 1/2)(tau- - 1/2); 0.1875 = exact bounce-back walls
+#lbm.omega_minus     = 1.0      # TRT/MRT: set omega- directly instead of lbm.magic_param
+#lbm.mrt.s_e         = 1.2      # MRT: bulk rate; also s_eps, s_pi, s_q, s_m (default: TRT-aligned)
 
 # ── Physical / unit parameters ─────────────────────────────────────────────
 units.Re            = 100.0

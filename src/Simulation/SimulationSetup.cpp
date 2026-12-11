@@ -11,6 +11,7 @@
 #include "InitData.H"
 #include "IO/InputParser.H"
 #include "IO/Checkpoint.H"
+#include "IO/JobInfo.H"
 #include "IO/Plotfile.H"
 #include "Geometry/GeometryHandler.H"
 #include "LBM/BoundaryConditions.H"
@@ -27,7 +28,13 @@
 #include <AMReX_Print.H>
 #include <AMReX_Utility.H>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace muphfasa {
 
@@ -53,8 +60,25 @@ SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& pa
                                               params.latticeVelocity(),
                                               params.relaxationTime());
 
-    // Set collision param: omega = 1/tau.
-    m_omega = amrex::Real(1.0) / m_units->relaxationTime();
+    // Collision model: omega+ = 1/tau sets the viscosity for every model; TRT
+    // and MRT add omega- (lbm.magic_param / lbm.omega_minus) and MRT its
+    // per-class rates (lbm.mrt.s_*). See CollisionParams.H.
+    {
+        CollisionInputs cin = params.collisionInputs();
+        cin.model = CollisionModel::name;
+        RateReport report;
+        m_rates = resolveCollisionRates(cin, m_units->relaxationTime(), LatticeTag::name, report);
+        for (const auto& w : report.warnings) { amrex::Print() << "WARNING: " << w << "\n"; }
+        for (const auto& n : report.notes)    { amrex::Print() << "Note: " << n << "\n"; }
+        if (!report.errors.empty()) {
+            std::string msg = "collision model inputs:";
+            for (const auto& e : report.errors) { msg += "\n  " + e; }
+            amrex::Abort(msg);
+        }
+        amrex::Print() << "Collision " << collisionSummary(m_rates) << "\n";
+        m_coll = makeCollisionParams<LatticeTag, CollisionModel>(m_rates);
+        m_nu_lat = LatticeTag::cs2 * (amrex::Real(1.0) / m_rates.omega_plus - amrex::Real(0.5));
+    }
 
     // Body force: physical acceleration -> lattice units, cached once.
     const auto accel_phys = params.forcingAccel();
@@ -113,6 +137,31 @@ void SimulationImpl<LatticeTag, CollisionModel>::restartFromCheckpoint(const std
     amrex::Real chk_time = amrex::Real(0.0);
     readCheckpoint(dir_name, m_fin, m_geom, chk_step, chk_time);
 
+    // Warn (but continue) if the checkpoint was written with another lattice,
+    // collision model or rates: switching models mid-run is allowed.
+    const auto saved = jobinfo::readParams(dir_name);
+    if (!saved.empty()) {
+        std::vector<std::pair<std::string, std::string>> now = collisionKeyValues(m_rates);
+        now.emplace_back("lbm.lattice_type", LatticeTag::name);
+        std::string diffs;
+        for (const auto& [key, value] : now) {
+            const auto it = saved.find(key);
+            if (it == saved.end()) { continue; }
+            bool same = (it->second == value);
+            if (!same) {
+                try {
+                    const double a = std::stod(it->second), b = std::stod(value);
+                    same = std::abs(a - b) <= 1e-12 * std::max(std::abs(a), std::abs(b));
+                } catch (const std::exception&) {}
+            }
+            if (!same) { diffs += "\n    " + key + ": checkpoint " + it->second + ", now " + value; }
+        }
+        if (!diffs.empty()) {
+            amrex::Print() << "WARNING: restarting from " << dir_name
+                           << " with different model settings than it was written with:" << diffs << "\n";
+        }
+    }
+
     // The checkpoint was written after advance() at loop step chk_step, so
     // that step is complete: resume with the next one.
     m_time = chk_time;
@@ -126,9 +175,9 @@ void SimulationImpl<LatticeTag, CollisionModel>::advance()
 
     // fused stream then collide
     if (m_has_forcing) {
-        pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_omega, m_force_lat);
+        pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_coll, m_force_lat);
     } else {
-        pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_omega);
+        pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_coll);
     }
 
     // swap pointers
@@ -190,7 +239,9 @@ void SimulationImpl<LatticeTag, CollisionModel>::writeOutput(int step)
 
         if (plot_due) {
             const std::string fname = plotfileName(m_params.plotfilePrefix(), step);
+            const amrex::Real t0 = amrex::second();
             writeMacroPlotfile(fname, m_rho, m_vel, m_geom, t_phys, step);
+            jobinfo::write(fname, jobInfo("Plotfile", step, amrex::second() - t0));
         }
         if (insitu_due) {
             m_insitu.execute(m_rho, m_vel, m_geom, t_phys, step);
@@ -199,8 +250,42 @@ void SimulationImpl<LatticeTag, CollisionModel>::writeOutput(int step)
 
     if (m_params.checkpointInterval() > 0 && step % m_params.checkpointInterval() == 0) {
         const std::string cname = checkpointName(m_params.checkpointPrefix(), step);
+        const amrex::Real t0 = amrex::second();
         writeCheckpoint(cname, m_fin, m_geom, step, m_time);
+        jobinfo::write(cname, jobInfo("Checkpoint", step, amrex::second() - t0));
     }
+}
+
+template <typename LatticeTag, typename CollisionModel>
+jobinfo::RunInfo SimulationImpl<LatticeTag, CollisionModel>::jobInfo(const std::string& kind, int step,
+                                                                      amrex::Real io_time) const
+{
+    jobinfo::RunInfo info;
+    info.kind = kind;
+    info.step = step;
+    info.time_phys = m_units->toPhysicalTime(m_time);
+    info.io_time = io_time;
+    info.restart_from = m_params.restartFile();
+    info.lattice = LatticeTag::name;
+    info.collision = CollisionModel::name;
+    info.model = collisionKeyValues(m_rates);
+    auto add = [&] (const std::string& key, amrex::Real v) {
+        std::ostringstream os;
+        os.precision(10);
+        os << v;
+        info.model.emplace_back("derived." + key, os.str());
+    };
+    add("nu_lat", m_nu_lat);
+    add("u_lat", m_units->latticeVelocity());
+    add("Ma", m_units->machNumber());
+    add("Re", m_units->reynoldsNumber());
+    add("dx", m_units->dx());
+    add("dt", m_units->dt());
+    add("cs2", LatticeTag::cs2);
+    info.bc_names = m_params.bcNames();
+    info.geom = &m_geom;
+    info.ba = &m_ba;
+    return info;
 }
 
 template <typename LatticeTag, typename CollisionModel>
@@ -318,18 +403,22 @@ void SimulationImpl<LatticeTag, CollisionModel>::buildBCManager()
 
 // ── Explicit instantiations ─────────────────────────────────────────────────
 // Dimension-matched only: a 2D build only ever has D2Q9; a 3D build offers a
-// runtime choice among D3Q15/D3Q19/D3Q27 (see SimulationFactory.cpp).
-//
-// Only BGK is instantiated for now, since TRT/MRT (Collision.H) don't yet
-// implement collide(). Adding a new collision model means
-// implementing it in Collision.cpp, then adding its instantiation lines here
-// and wiring it into SimulationFactory.cpp's collision-model dispatch.
+// runtime choice among D3Q15/D3Q19/D3Q27 (see SimulationFactory.cpp), each
+// with every collision model (BGK, TRT, MRT; Collision.H).
 #if (AMREX_SPACEDIM == 2)
 template class SimulationImpl<D2Q9, BGK>;
+template class SimulationImpl<D2Q9, TRT>;
+template class SimulationImpl<D2Q9, MRT>;
 #else
 template class SimulationImpl<D3Q15, BGK>;
 template class SimulationImpl<D3Q19, BGK>;
 template class SimulationImpl<D3Q27, BGK>;
+template class SimulationImpl<D3Q15, TRT>;
+template class SimulationImpl<D3Q19, TRT>;
+template class SimulationImpl<D3Q27, TRT>;
+template class SimulationImpl<D3Q15, MRT>;
+template class SimulationImpl<D3Q19, MRT>;
+template class SimulationImpl<D3Q27, MRT>;
 #endif
 
 } // namespace muphfasa

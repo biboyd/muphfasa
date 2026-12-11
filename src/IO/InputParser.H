@@ -6,6 +6,8 @@
 #ifndef MUPHFASA_INPUT_PARSER_H
 #define MUPHFASA_INPUT_PARSER_H
 
+#include "LBM/CollisionParams.H"
+
 #include <AMReX_Array.H>
 #include <AMReX_REAL.H>
 
@@ -43,6 +45,12 @@ public:
     // Supplying neither falls back to UnitConverter's default u_lat.
     std::optional<amrex::Real> relaxationTime() const;  // lbm.tau
     std::optional<amrex::Real> latticeVelocity() const; // lbm.u_lat
+
+    // Collision-model inputs beyond tau (see CollisionParams.H):
+    // lbm.collision_model, lbm.magic_param / lbm.omega_minus (TRT, MRT) and the
+    // per-class MRT rates lbm.mrt.s_e, s_eps, s_pi, s_zeta, s_q, s_m, s_t. Any
+    // other lbm.mrt.* entry is returned in bad_mrt_keys. Nothing is validated here.
+    CollisionInputs collisionInputs() const;
 
     // ── Physical / unit parameters ────────────────────────────────────────
     std::optional<amrex::Real> reynoldsNumber() const;

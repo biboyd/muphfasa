@@ -14,6 +14,7 @@
 // vorticity-decay heatmaps read directly from the plt<step> plotfiles.
 
 #include "IO/InputParser.H"
+#include "IO/JobInfo.H"
 #include "IO/Plotfile.H"
 #include "Simulation/ISimulation.H"
 #include "Simulation/SimulationFactory.H"
@@ -24,11 +25,15 @@
 #include <AMReX_ParmParse.H>
 #include <AMReX_Print.H>
 
+#include <functional>
+
 using namespace muphfasa;
 
 int main(int argc, char* argv[])
 {
-    amrex::Initialize(argc, argv);
+    // job_info in the plotfiles records the command line and the inputs
+    jobinfo::recordCommandLine(argc, argv);
+    amrex::Initialize(argc, argv, std::function<void()>(jobinfo::captureUserInputs));
     {
         // read in params and init sim
         InputParser params;
@@ -45,8 +50,7 @@ int main(int argc, char* argv[])
         amrex::Real u0_phys = params.refVelocity();
         amrex::Real u0_lat = sim->units().toLatticeVelocity(u0_phys);
 
-        const amrex::Real tau = sim->units().relaxationTime();
-        const amrex::Real nu  = (tau - amrex::Real(0.5)) * tgv::kCs2;
+        const amrex::Real nu = sim->viscosity();   // lattice viscosity of the collision model
 
         const int max_step = params.maxStep();
         const std::string analytic_file = "analytic_plt";

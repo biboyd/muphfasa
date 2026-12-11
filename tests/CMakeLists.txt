@@ -15,6 +15,7 @@ set(SOLVER_SOURCES_NO_MAIN
     ${CMAKE_SOURCE_DIR}/src/LBM/Equilibrium.cpp
     ${CMAKE_SOURCE_DIR}/src/LBM/Streaming.cpp
     ${CMAKE_SOURCE_DIR}/src/LBM/Collision.cpp
+    ${CMAKE_SOURCE_DIR}/src/LBM/CollisionMRT.cpp
     ${CMAKE_SOURCE_DIR}/src/LBM/BoundaryConditions.cpp
     ${CMAKE_SOURCE_DIR}/src/LBM/Units.cpp
     ${CMAKE_SOURCE_DIR}/src/Geometry/GeometryHandler.cpp
@@ -42,6 +43,8 @@ set(UNIT_TEST_NAMES
     test_restart
     test_insitu
     test_macro_ghosts
+    test_collision_models
+    test_jobinfo
 )
 
 foreach(test_name IN LISTS UNIT_TEST_NAMES)
@@ -49,7 +52,7 @@ foreach(test_name IN LISTS UNIT_TEST_NAMES)
 
     target_include_directories(${test_name} PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/Simulation)
 
-    target_link_libraries(${test_name} PRIVATE AMReX::amrex_${muphfasa_DIM}d)
+    target_link_libraries(${test_name} PRIVATE AMReX::amrex_${muphfasa_DIM}d muphfasa_jobinfo)
 
     if(AMReX_CUDA)
         setup_target_for_cuda_compilation(${test_name})
@@ -89,7 +92,7 @@ function(add_regression_analysis_test name)
     add_executable(test_${name} regression/${name}/main.cpp ${SOLVER_SOURCES_NO_MAIN} ${init_data})
 
     target_include_directories(test_${name} PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/src/Simulation)
-    target_link_libraries(test_${name} PRIVATE AMReX::amrex_${muphfasa_DIM}d)
+    target_link_libraries(test_${name} PRIVATE AMReX::amrex_${muphfasa_DIM}d muphfasa_jobinfo)
 
     if(AMReX_CUDA)
         setup_target_for_cuda_compilation(test_${name})
@@ -130,4 +133,35 @@ add_test(
     COMMAND $<TARGET_FILE:test_poiseuille> ${poiseuille_inflow_input}
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/regression/poiseuille
 )
+# TRT and MRT with magic parameter 3/16: halfway bounce-back walls then sit
+# exactly midway, so the steady discrete solution is the analytic parabola
+# (observed ~2e-11 relative to U_max; the tolerance covers the steady-state
+# residual left after sim.max_step).
+if(muphfasa_DIM EQUAL 3)
+    set(poiseuille_input inputs3d)
+else()
+    set(poiseuille_input inputs)
+endif()
+foreach(model TRT MRT)
+    string(TOLOWER ${model} model_lc)
+    add_test(
+        NAME regression_poiseuille_${model_lc}
+        COMMAND $<TARGET_FILE:test_poiseuille> ${poiseuille_input}
+                lbm.collision_model=${model} lbm.magic_param=0.1875 test.max_rel_err=1e-8
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/regression/poiseuille
+    )
+endforeach()
 add_regression_analysis_test(uniform_force)
+# Uniform forcing is exact for every collision model (sum c f grows by F per step).
+foreach(model TRT MRT)
+    string(TOLOWER ${model} model_lc)
+    set(uniform_force_input inputs)
+    if(muphfasa_DIM EQUAL 3 AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/regression/uniform_force/inputs3d)
+        set(uniform_force_input inputs3d)
+    endif()
+    add_test(
+        NAME regression_uniform_force_${model_lc}
+        COMMAND $<TARGET_FILE:test_uniform_force> ${uniform_force_input} lbm.collision_model=${model}
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/regression/uniform_force
+    )
+endforeach()

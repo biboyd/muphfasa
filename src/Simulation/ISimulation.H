@@ -9,6 +9,7 @@
 #include <AMReX_MultiFab.H>
 #include <AMReX_REAL.H>
 
+#include <LBM/CollisionParams.H>
 #include <LBM/Units.H>
 
 namespace muphfasa {
@@ -35,10 +36,13 @@ public:
     // step after the checkpoint's when restarting (amr.restart).
     virtual int startStep() const noexcept = 0;
 
-    // BGK relaxation parameter actually in use (omega = 1/tau), derived from
-    // UnitConverter::relaxationTime<LatticeTag>() -- see SimulationImpl's
-    // constructor.
-    virtual amrex::Real omega() const noexcept = 0;
+    // Lattice kinematic viscosity nu = cs2 (1/omega_shear - 1/2) of the
+    // collision model in use (omega_shear: BGK omega, TRT omega+, MRT shear
+    // rate; all 1/tau). Regression tests compare against analytic solutions with it.
+    virtual amrex::Real viscosity() const noexcept = 0;
+
+    // Resolved relaxation rates of the collision model (see CollisionParams.H).
+    virtual const CollisionRates& collisionRates() const noexcept = 0;
     virtual const UnitConverter& units() const noexcept = 0;
     virtual const amrex::Geometry& geom() const noexcept = 0;
 };

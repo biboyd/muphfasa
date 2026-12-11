@@ -47,4 +47,33 @@ include $(Bpack)
 VPATH_LOCATIONS   += $(Blocs)
 INCLUDE_LOCATIONS += $(Blocs)
 
+# ── Build information for job_info (src/IO/JobInfo.cpp) ─────────────────────
+# AMReX's makebuildinfo_C.py writes AMReX_buildInfo.cpp (build date/machine,
+# compiler and flags, git describe of muphfasa and AMReX), as in MAESTROeX and
+# Castro. It is regenerated on every make, so the executable always relinks.
+# Needs python3. objForExecs must be extended before Make.rules (which reads
+# it); the rule itself comes after, so it does not become the default goal.
+CEXE_headers      += $(AMREX_HOME)/Tools/C_scripts/AMReX_buildInfo.H
+INCLUDE_LOCATIONS += $(AMREX_HOME)/Tools/C_scripts
+DEFINES           += -DMUPHFASA_HAVE_BUILDINFO
+objForExecs       += $(objEXETempDir)/AMReX_buildInfo.o
+
 include $(AMREX_HOME)/Tools/GNUMake/Make.rules
+
+.FORCE:
+.PHONY: .FORCE
+
+$(objEXETempDir)/AMReX_buildInfo.o: .FORCE
+	@if [ ! -d $(objEXETempDir) ]; then mkdir -p $(objEXETempDir); fi
+	$(SILENT) $(AMREX_HOME)/Tools/C_scripts/makebuildinfo_C.py \
+	  --amrex_home "$(AMREX_HOME)" \
+	  --COMP "$(COMP)" --COMP_VERSION "$(COMP_VERSION)" \
+	  --CXX_comp_name "$(CXX)" --CXX_flags "$(CXXFLAGS) $(CPPFLAGS) $(includes)" \
+	  --link_flags "$(LDFLAGS)" --libraries "$(libraries)" \
+	  --MODULES "DIM=$(DIM)" \
+	  --GIT "$(TOP) $(AMREX_HOME)"
+	$(SILENT) $(CCACHE) $(CXX) $(CXXFLAGS) $(CPPFLAGS) $(includes) -c AMReX_buildInfo.cpp -o $@
+	$(SILENT) $(RM) AMReX_buildInfo.cpp
+
+clean::
+	$(SILENT) $(RM) AMReX_buildInfo.cpp

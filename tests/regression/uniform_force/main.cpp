@@ -15,18 +15,22 @@
 #include <AMReX_Print.H>
 
 #include "IO/InputParser.H"
+#include "IO/JobInfo.H"
 #include "Simulation/ISimulation.H"
 #include "Simulation/SimulationFactory.H"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <memory>
 
 using namespace muphfasa;
 
 int main(int argc, char* argv[])
 {
-    amrex::Initialize(argc, argv);
+    // job_info in the plotfiles records the command line and the inputs
+    jobinfo::recordCommandLine(argc, argv);
+    amrex::Initialize(argc, argv, std::function<void()>(jobinfo::captureUserInputs));
     int status = 0;
     {
         InputParser params;
@@ -45,7 +49,7 @@ int main(int argc, char* argv[])
 
         const amrex::Real rho0 = sim->rho().max(0);
         const amrex::Real tol = amrex::Real(1e-12);
-        amrex::Print() << "tau=" << sim->units().relaxationTime() << " rho0=" << rho0
+        amrex::Print() << "nu_lat=" << sim->viscosity() << " rho0=" << rho0
                        << " F_lat=(";
         for (int d = 0; d < AMREX_SPACEDIM; ++d) { amrex::Print() << F[d] << (d + 1 < AMREX_SPACEDIM ? ", " : ")\n"); }
 

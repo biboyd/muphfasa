@@ -14,8 +14,6 @@ namespace muphfasa {
 
 // Second stage of the dispatch: LatticeTag is now fixed, so only the
 // collision model (read from lbm.collision_model) remains to be resolved.
-// Only BGK has an implemented kernel today (see Collision.cpp); TRT/MRT are
-// declared tags but abort until their collide()/collideArr() are written.
 template <typename LatticeTag>
 static std::unique_ptr<ISimulation> makeSimulationForLattice(const InputParser& params)
 {
@@ -24,9 +22,11 @@ static std::unique_ptr<ISimulation> makeSimulationForLattice(const InputParser& 
     if (collision == "BGK") {
         return std::make_unique<SimulationImpl<LatticeTag, BGK>>(params);
     }
-    if (collision == "TRT" || collision == "MRT") {
-        amrex::Abort("lbm.collision_model '" + collision +
-                     "' is a recognised tag but not yet implemented.");
+    if (collision == "TRT") {
+        return std::make_unique<SimulationImpl<LatticeTag, TRT>>(params);
+    }
+    if (collision == "MRT") {
+        return std::make_unique<SimulationImpl<LatticeTag, MRT>>(params);
     }
     amrex::Abort("Unknown lbm.collision_model '" + collision +
                  "' (expected BGK | TRT | MRT).");

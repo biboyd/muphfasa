@@ -8,7 +8,10 @@
 
 #include "ISimulation.H"
 #include "IO/InSitu.H"
+#include "IO/JobInfo.H"
 #include "LBM/BoundaryConditions.H"
+#include "LBM/Collision.H"
+#include "LBM/CollisionParams.H"
 
 #include <AMReX_Array.H>
 #include <AMReX_BoxArray.H>
@@ -61,7 +64,8 @@ public:
 
     amrex::Real time() const noexcept override { return m_time; }
     int startStep() const noexcept override { return m_start_step; }
-    amrex::Real omega() const noexcept override { return m_omega; }
+    amrex::Real viscosity() const noexcept override { return m_nu_lat; }
+    const CollisionRates& collisionRates() const noexcept override { return m_rates; }
     const UnitConverter& units() const noexcept override { return *m_units; }
     const amrex::Geometry& geom() const noexcept override { return m_geom; }
 
@@ -70,7 +74,11 @@ private:
     const InputParser&           m_params;
     InSitu                       m_insitu;   // Ascent hook, inert unless insitu.interval > 0
     std::unique_ptr<UnitConverter> m_units;
-    amrex::Real m_omega{};
+
+    // ── Collision model ───────────────────────────────────────────────────
+    CollisionRates m_rates;                                  // resolved inputs (host)
+    CollisionParams<LatticeTag, CollisionModel> m_coll{};   // kernel parameters
+    amrex::Real m_nu_lat{};                                  // lattice viscosity
 
     // Uniform body force (lattice units). m_has_forcing is cached at
     // construction so advance() picks the forced or plain kernels once per
@@ -116,6 +124,7 @@ private:
     // ── Private helpers ───────────────────────────────────────────────────
     void setInitialConditions();
     void restartFromCheckpoint(const std::string& dir_name);
+    jobinfo::RunInfo jobInfo(const std::string& kind, int step, amrex::Real io_time) const;
     void fillGhostCells();
     void fillMacroGhostCells();
     void buildBCManager();

@@ -21,6 +21,7 @@
 
 #include "IO/Checkpoint.H"
 #include "IO/InputParser.H"
+#include "LBM/CollisionParams.H"
 #include "LBM/LatticeDescriptor.H"
 #include "LBM/Units.H"
 
@@ -196,7 +197,7 @@ void checkLatticeParams(const LatticeCheck& c, std::vector<Advisory>& out)
                 tau_hard ? " The solver aborts at startup (hard limit 0.5 < tau < 2.0)." : ""),
             {}};
         a.detail.push_back(tau_low
-            ? "tau near 0.5 means very low lattice viscosity: BGK loses stability / accuracy at this Re and resolution."
+            ? "tau near 0.5 means very low lattice viscosity: the collision model (BGK in particular) loses stability / accuracy at this Re and resolution."
             : "large tau means large lattice viscosity: the solution is over-damped and accuracy degrades.");
         out.push_back(a);
     }
@@ -422,10 +423,6 @@ int run(const std::string& input_file)
                                : "A 3-D build supports D3Q15 | D3Q19 | D3Q27.",
                         "Report below assumes cs^2 = 1/3 and skips lattice-dependent estimates."}});
     }
-    if (collision != "BGK") {
-        adv.push_back({true, fmt("lbm.collision_model = \"%s\": only BGK is implemented; the solver aborts.",
-                                 collision.c_str()), {}});
-    }
 
     UnitConverter units(Lref, Uref, rhoRef, ncells, lo, hi, lat.cs2, ReIn, nuIn, uIn, tauIn,
                         /*inspect_only=*/true);
@@ -436,6 +433,16 @@ int run(const std::string& input_file)
     const Real u = units.latticeVelocity();
     const bool dt_ok = dt > Real(0) && std::isfinite(dt);
     const std::string pinned = tauIn ? "lbm.tau" : (uIn ? "lbm.u_lat" : "default");
+
+    // ---- collision model: the solver's own rate resolver (CollisionParams.H) ----
+    RateReport crep;
+    const CollisionRates rates = resolveCollisionRates(params.collisionInputs(), tau, latticeName, crep);
+    for (const auto& e : crep.errors) {
+        adv.push_back({true, e + "; the solver aborts.", {}});
+    }
+    for (const auto& w : crep.warnings) { adv.push_back({true, w, {}}); }
+    for (const auto& n : crep.notes)    { adv.push_back({false, n, {}}); }
+    const bool rates_ok = crep.errors.empty();
 
     // ---- boundary-condition scan ----
     static const char* axis[] = {"x", "y", "z"};
@@ -611,6 +618,24 @@ int run(const std::string& input_file)
     row("nu_lat", fmt("%.6g", units.latticeViscosity()));
     row("tau", fmt("%.6g   (omega = %.6g)%s", tau, tau != Real(0) ? Real(1) / tau : Real(0),
                    tau < lim::tau_ideal_lo || tau > lim::tau_ideal_hi ? "   [!]" : ""));
+    if (rates_ok && (rates.model == "TRT" || rates.model == "MRT")) {
+        const char* src = rates.minus_source == MinusSource::OmegaMinus ? "lbm.omega_minus"
+                        : rates.minus_source == MinusSource::MagicParam ? "lbm.magic_param" : "default";
+        const char* hint = std::abs(rates.magic_param - 0.25) < 1e-12   ? "  (most stable)"
+                         : std::abs(rates.magic_param - 0.1875) < 1e-12 ? "  (bounce-back walls exactly midway)" : "";
+        row("omega-", fmt("%.6g   (tau- = %.6g)", rates.omega_minus, rates.tau_minus));
+        row("magic param", fmt("%.6g   [%s]%s", rates.magic_param, src, hint));
+    }
+    if (rates_ok && rates.model == "MRT") {
+        std::string list;
+        for (int c = static_cast<int>(MomentClass::Shear); c < kNumMomentClasses; ++c) {
+            if (hasClass(rates.class_mask, static_cast<MomentClass>(c))) {
+                list += fmt("%s%s=%.4g%s", list.empty() ? "" : " ", kMrtRateName[c], rates.rate[c],
+                            rates.user_set[c] ? "*" : "");
+            }
+        }
+        row("MRT rates", list + "   (* = lbm.mrt.*)");
+    }
     if (has_forcing) {
         amrex::GpuArray<Real, D> al{};
         for (int k = 0; k < D; ++k) { al[k] = units.toLatticeAcceleration(accel[k]); }

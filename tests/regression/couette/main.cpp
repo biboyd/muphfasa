@@ -26,11 +26,13 @@
 #include <AMReX_Print.H>
 
 #include "IO/InputParser.H"
+#include "IO/JobInfo.H"
 #include "IO/Plotfile.H"
 #include "LBM/BoundaryConditions.H"
 #include "Simulation/ISimulation.H"
 #include "Simulation/SimulationFactory.H"
 
+#include <functional>
 #include <cmath>
 #include <fstream>
 #include <stdexcept>
@@ -122,14 +124,10 @@ void calcError(const std::unique_ptr<ISimulation>& sim,
                                  analytic_rho, analytic_vel, sim->geom(), t_phys, step);
 
     // calc error in physical units
-    amrex::MultiFab sim_vel_phys(sim_vel.boxArray(), sim_vel.DistributionMap(),
-                                 sim_vel.nComp(), 0);
-    amrex::MultiFab::Copy(sim_vel_phys, sim_vel, 0, 0, sim_vel.nComp(), 0);
-    sim->units().toPhysicalVelocity(sim_vel_phys);
     amrex::MultiFab diff(sim_vel.boxArray(), sim_vel.DistributionMap(),
                          sim_vel.nComp(), 0);
     amrex::MultiFab::Copy(diff, analytic_vel, 0, 0, sim_vel.nComp(), 0);
-    diff.minus(sim_vel_phys, 0, sim_vel.nComp(), 0);
+    diff.minus(sim_vel, 0, sim_vel.nComp(), 0);
     diff.abs(0, sim_vel.nComp(), 0);
 
     amrex::Real diff_max = diff.max(0);
@@ -146,7 +144,9 @@ void calcError(const std::unique_ptr<ISimulation>& sim,
 
 int main(int argc, char* argv[])
 {
-    amrex::Initialize(argc, argv);
+    // job_info in the plotfiles records the command line and the inputs
+    jobinfo::recordCommandLine(argc, argv);
+    amrex::Initialize(argc, argv, std::function<void()>(jobinfo::captureUserInputs));
     {
         // Input file comes from the command line (e.g. `./test_couette inputs`)
         InputParser params;
@@ -157,8 +157,7 @@ int main(int argc, char* argv[])
         const int Nwall = params.ncells()[WALL_DIM];
         const amrex::Real H = amrex::Real(Nwall);
 
-        const amrex::Real tau = sim->units().relaxationTime();
-        const amrex::Real nu  = (tau - 0.5) / 3.0;
+        const amrex::Real nu = sim->viscosity();   // lattice viscosity of the collision model
 
         // Wall-hi face, x-component (tangential velocity of the moving wall).
         const amrex::Real U0 = sim->units().toLatticeVelocity(params.Uwall()[faceIndex(WALL_DIM, 1)][0]);

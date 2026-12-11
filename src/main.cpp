@@ -6,14 +6,19 @@
 #include <AMReX_BLProfiler.H>
 
 #include "IO/InputParser.H"
+#include "IO/JobInfo.H"
 #include "Simulation/ISimulation.H"
 #include "Simulation/SimulationFactory.H"
 
+#include <functional>
 #include <memory>
 
 int main(int argc, char* argv[])
 {
-    amrex::Initialize(argc, argv);
+    // job_info records the command line and the user's inputs: the hook runs
+    // after the inputs are parsed, before AMReX adds its own defaults.
+    muphfasa::jobinfo::recordCommandLine(argc, argv);
+    amrex::Initialize(argc, argv, std::function<void()>(muphfasa::jobinfo::captureUserInputs));
     {
         BL_PROFILE("main()");
 

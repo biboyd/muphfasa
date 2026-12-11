@@ -137,6 +137,32 @@ std::optional<amrex::Real> InputParser::latticeVelocity() const
     return std::nullopt;
 }
 
+CollisionInputs InputParser::collisionInputs() const
+{
+    CollisionInputs in;
+    in.model = collisionModel();
+
+    amrex::ParmParse pl("lbm");
+    amrex::Real v{};
+    if (pl.query("magic_param", v)) { in.magic_param = v; }
+    if (pl.query("omega_minus", v)) { in.omega_minus = v; }
+
+    amrex::ParmParse pm("lbm.mrt");
+    for (int c = 0; c < kNumMomentClasses; ++c) {
+        const std::string key = kMrtRateKey[c];
+        if (!key.empty() && pm.query(key.c_str(), v)) { in.mrt[c] = v; }
+    }
+    for (const auto& name : amrex::ParmParse::getEntries("lbm.mrt")) {
+        bool known = false;
+        for (int c = 0; c < kNumMomentClasses; ++c) {
+            const std::string key = kMrtRateKey[c];
+            known = known || (!key.empty() && name == "lbm.mrt." + key);
+        }
+        if (!known) { in.bad_mrt_keys.push_back(name); }
+    }
+    return in;
+}
+
 std::optional<amrex::Real> InputParser::reynoldsNumber() const
 {
     amrex::ParmParse pp("units");

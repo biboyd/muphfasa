@@ -11,8 +11,12 @@ sim.stop_time      = -1.0        # negative means run to max_step
 
 # ── LBM ────────────────────────────────────────────────────────────────────
 lbm.lattice_type   = D2Q9
-lbm.tau            = 0.65        # BGK relaxation time  (tau > 0.5 for stability)
+lbm.tau            = 0.65        # relaxation time, sets nu = cs2 (tau - 1/2)  (tau > 0.5)
 #lbm.u_lat = 0.1         # lattice velocity (tau and u_lat cannot both be set)
+#lbm.collision_model = BGK      # BGK | TRT | MRT
+#lbm.magic_param     = 0.25     # TRT/MRT: (tau+ - 1/2)(tau- - 1/2); 0.1875 = exact bounce-back walls
+#lbm.omega_minus     = 1.0      # TRT/MRT: set omega- directly instead of lbm.magic_param
+#lbm.mrt.s_e         = 1.2      # MRT: bulk rate; also s_eps, s_q (default: TRT-aligned)
 
 # ── Physical / unit parameters ─────────────────────────────────────────────
 units.Re           = 100.0       # Reynolds number

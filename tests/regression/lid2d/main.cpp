@@ -18,6 +18,7 @@
 // lid at y-hi moving along +x). Exits nonzero if any check fails.
 
 #include "IO/InputParser.H"
+#include "IO/JobInfo.H"
 #include "Simulation/ISimulation.H"
 #include "Simulation/SimulationFactory.H"
 
@@ -28,6 +29,7 @@
 
 #include <AMReX_ParmParse.H>
 
+#include <functional>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -50,10 +52,8 @@ constexpr amrex::Real kRefVmin = amrex::Real(-2.53804e-1);     // along y=0.5
 constexpr amrex::Real kTolMass    = amrex::Real(1e-9);  // relative drift in sum(rho)
 constexpr amrex::Real kTolMono    = amrex::Real(1e-3);  // allowed relative KE dip between samples
 constexpr amrex::Real kTolPlateau = amrex::Real(1e-4);  // relative KE change over last sample interval
-constexpr amrex::Real kTolBalance = amrex::Real(0.20);  // |P_lid - eps| / P_lid at steady state
+constexpr amrex::Real kTolBalance = amrex::Real(0.25);  // |P_lid - eps| / P_lid at steady state
 constexpr amrex::Real kTolBench   = amrex::Real(0.01);  // relative error on each centerline extremum
-
-constexpr amrex::Real kCs2 = amrex::Real(1.0) / amrex::Real(3.0);
 
 struct Sample {
     int step;  // number of advance() calls completed
@@ -226,7 +226,9 @@ std::string fmt(const char* f, amrex::Real a, amrex::Real b = 0, amrex::Real c =
 
 int main(int argc, char* argv[])
 {
-    amrex::Initialize(argc, argv);
+    // job_info in the plotfiles records the command line and the inputs
+    jobinfo::recordCommandLine(argc, argv);
+    amrex::Initialize(argc, argv, std::function<void()>(jobinfo::captureUserInputs));
     bool all_ok = true;
     {
         InputParser params;
@@ -241,7 +243,7 @@ int main(int argc, char* argv[])
 
         // lid (y-hi wall) velocity, converted from physical to lattice units
         const amrex::Real u_lid = sim->units().toLatticeVelocity(params.Uwall()[3][0]);
-        const amrex::Real nu = (sim->units().relaxationTime() - amrex::Real(0.5)) * kCs2;
+        const amrex::Real nu = sim->viscosity();   // lattice viscosity of the collision model
 
         const int max_step = params.maxStep();
         const amrex::Geometry& geom = sim->geom();

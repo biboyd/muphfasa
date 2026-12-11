@@ -4,7 +4,12 @@
 # source via add_subdirectory(); mirrors the options exposed by GNUmakefile.
 
 cmake_minimum_required(VERSION 3.20)
-project(muphfasa VERSION 0.1.0 LANGUAGES CXX)
+
+# Version from src/Version.H, the single source shared with GNUMake and job_info.
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/src/Version.H" _muphfasa_version_line
+     REGEX "#define MUPHFASA_VERSION_STRING")
+string(REGEX MATCH "\"([0-9.]+)\"" _muphfasa_version_match "${_muphfasa_version_line}")
+project(muphfasa VERSION ${CMAKE_MATCH_1} LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -61,6 +66,11 @@ endif()
 
 add_subdirectory(external/amrex)
 
+# AMReX's buildInfo (build date/machine, compiler and flags, git describe of
+# muphfasa and AMReX) is written into every job_info; see src/IO/JobInfo.cpp.
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/external/amrex/Tools/CMake")
+include(AMReXBuildInfo)
+
 # ── Sources ───────────────────────────────────────────────────────────────────
 set(MUPHFASA_SOURCES
     src/main.cpp
@@ -69,6 +79,7 @@ set(MUPHFASA_SOURCES
     src/LBM/Equilibrium.cpp
     src/LBM/Streaming.cpp
     src/LBM/Collision.cpp
+    src/LBM/CollisionMRT.cpp
     src/LBM/BoundaryConditions.cpp
     src/LBM/Units.cpp
     src/Geometry/GeometryHandler.cpp
@@ -81,11 +92,32 @@ set(MUPHFASA_SOURCES
     src/Simulation/InitData.cpp
 )
 
+# job_info writer, compiled once into its own library that also carries
+# AMReX's generated buildInfo. (generate_buildinfo writes into
+# <build>/<target>/, which for the 'muphfasa' target is the executable's path.)
+add_library(muphfasa_jobinfo STATIC src/IO/JobInfo.cpp)
+target_include_directories(muphfasa_jobinfo PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(muphfasa_jobinfo PUBLIC AMReX::amrex_${muphfasa_DIM}d)
+if(AMReX_CUDA)
+    setup_target_for_cuda_compilation(muphfasa_jobinfo)
+endif()
+generate_buildinfo(muphfasa_jobinfo "${CMAKE_CURRENT_SOURCE_DIR}")
+target_compile_definitions(muphfasa_jobinfo PRIVATE MUPHFASA_HAVE_BUILDINFO)
+# Re-run the configure step (refreshing the git hash) after a commit or checkout.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git/HEAD")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 "${CMAKE_CURRENT_SOURCE_DIR}/.git/HEAD")
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git/logs/HEAD")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                     "${CMAKE_CURRENT_SOURCE_DIR}/.git/logs/HEAD")
+    endif()
+endif()
+
 add_executable(muphfasa ${MUPHFASA_SOURCES})
 
 target_include_directories(muphfasa PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-target_link_libraries(muphfasa PRIVATE AMReX::amrex_${muphfasa_DIM}d)
+target_link_libraries(muphfasa PRIVATE AMReX::amrex_${muphfasa_DIM}d muphfasa_jobinfo)
 
 if(AMReX_CUDA)
     setup_target_for_cuda_compilation(muphfasa)

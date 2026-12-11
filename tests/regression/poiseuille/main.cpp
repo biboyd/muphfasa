@@ -27,7 +27,9 @@
 // max error relative to U_max. At the final step it asserts (exit code 1 on
 // failure), over the checked window:
 //   max|u_x - u_analytic| / U_max   < test.max_rel_err     (default 1e-2)
-//   |U_mean - (2/3) U_max| / U_max  < test.max_rel_err
+//   |U_mean - U_mean_ref| / U_max    < test.max_rel_err   (U_mean_ref: cell-centre
+//                                    mean of the exact profile, (2/3) U_max + U_max/(3H^2);
+//                                    (2/3) U_max in the inflow case)
 //   max|u_transverse| / U_max       < test.max_transverse  (default 1e-6)
 //   max rho - min rho               < test.max_rho_spread  (default 1e-8)
 // (only the spatial profile is checked, i.e. steady state is assumed to have
@@ -41,11 +43,13 @@
 #include <AMReX_Print.H>
 
 #include "IO/InputParser.H"
+#include "IO/JobInfo.H"
 #include "IO/Plotfile.H"
 #include "LBM/BoundaryConditions.H"
 #include "Simulation/ISimulation.H"
 #include "Simulation/SimulationFactory.H"
 
+#include <functional>
 #include <algorithm>
 #include <cmath>
 #include <memory>
@@ -124,7 +128,9 @@ WindowStats measureWindow(const amrex::MultiFab& vel, const amrex::MultiFab& rho
 
 int main(int argc, char* argv[])
 {
-    amrex::Initialize(argc, argv);
+    // job_info in the plotfiles records the command line and the inputs
+    jobinfo::recordCommandLine(argc, argv);
+    amrex::Initialize(argc, argv, std::function<void()>(jobinfo::captureUserInputs));
     int status = 0;
     {
         InputParser params;
@@ -152,8 +158,7 @@ int main(int argc, char* argv[])
 
         const int Nwall = params.ncells()[WALL_DIM];
         const amrex::Real H = amrex::Real(Nwall);
-        const amrex::Real tau = sim->units().relaxationTime();
-        const amrex::Real nu  = (tau - amrex::Real(0.5)) / amrex::Real(3.0);
+        const amrex::Real nu  = sim->viscosity();   // lattice viscosity of the collision model
         const amrex::Real F   = sim->units().toLatticeAcceleration(params.forcingAccel()[0]);
         AMREX_ALWAYS_ASSERT_WITH_MESSAGE(F != amrex::Real(0.0),
             "test_poiseuille: forcing.accel x-component must be nonzero");
@@ -165,7 +170,7 @@ int main(int argc, char* argv[])
         const amrex::Real U_max_lat = F * H * H / (amrex::Real(8.0) * nu);
         const amrex::Real U_max = sim->units().toPhysicalVelocity(U_max_lat);
         const amrex::Real U_mean = amrex::Real(2.0) / amrex::Real(3.0) * U_max;
-        amrex::Print() << "tau=" << tau << " nu_lat=" << nu << " F_lat=" << F << " H=" << H << "\n"
+        amrex::Print() << "nu_lat=" << nu << " F_lat=" << F << " H=" << H << "\n"
                        << "Predicted U_max_lat=" << U_max << " (Mach=" << U_max * std::sqrt(amrex::Real(3.0))
                        << ")  U_mean_lat=" << U_mean << "\n"
                        << "Predicted U_max_phys=" << sim->units().toPhysicalVelocity(U_max)
@@ -216,7 +221,12 @@ int main(int argc, char* argv[])
         }
 
         // ── final assertions ────────────────────────────────────────────────
-        const amrex::Real mean_err = std::abs(final_stats.mean_u - U_mean) / U_max;
+        // The cell-centre mean of the exact profile is sum_j u(j+1/2) / H
+        // = U_mean + U_max/(3H^2), which the periodic case converges to; in the
+        // inflow case bc.lox_Uin fixes the flux to U_mean itself.
+        const amrex::Real U_mean_ref = inflow_mode ? U_mean
+                                     : U_mean + U_max / (amrex::Real(3.0) * H * H);
+        const amrex::Real mean_err = std::abs(final_stats.mean_u - U_mean_ref) / U_max;
         const amrex::Real transverse = final_stats.max_trans / U_max;
         const amrex::Real rho_spread = final_stats.rho_spread;
 
