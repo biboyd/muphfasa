@@ -127,6 +127,87 @@ static void setupClosedBoxInputs(const std::vector<int>& ncells,
     }
 }
 
+// Variant where caller specifies BC types (for FreeSlip coverage)
+static void setupBoxInputsWithBC(const std::vector<int>& ncells,
+                                 int max_grid_size,
+                                 const std::string& lattice,
+                                 const std::vector<std::string>& lo_types,
+                                 const std::vector<std::string>& hi_types,
+                                 amrex::Real tau = 1.0)
+{
+    {
+        amrex::ParmParse pp("grid");
+        pp.addarr("ncells", ncells);
+        pp.add("max_grid_size", max_grid_size);
+    }
+    {
+        amrex::ParmParse pp("sim");
+        pp.add("max_step", 50);
+        pp.add("stop_time", -1.0);
+    }
+    {
+        amrex::ParmParse pp("lbm");
+        pp.add("lattice_type", lattice);
+        pp.add("tau", tau);
+    }
+    {
+        amrex::ParmParse pp("units");
+        pp.add("ref_length", 1.0);
+        pp.add("ref_velocity", 1.0);
+        pp.add("Re", 1.0);
+        pp.add("ref_density", 1.0);
+    }
+    {
+        amrex::ParmParse pp("bc");
+        pp.addarr("lo_type", lo_types);
+        pp.addarr("hi_type", hi_types);
+    }
+    {
+        amrex::ParmParse pp("geometry");
+        std::vector<amrex::Real> prob_lo(AMREX_SPACEDIM, 0.0);
+        std::vector<amrex::Real> prob_hi(AMREX_SPACEDIM, 1.0);
+        for (int i=0; i < AMREX_SPACEDIM; ++i) {prob_hi[i] = amrex::Real(ncells[i]);}
+        pp.addarr("prob_lo", prob_lo);
+        pp.addarr("prob_hi", prob_hi);
+        pp.add("type", std::string("box"));
+    }
+    {
+        amrex::ParmParse pp("amr");
+        pp.add("plot_int", 1000000);
+        pp.add("chk_int", 1000000);
+        pp.add("plot_file", std::string("plt"));
+        pp.add("check_file", std::string("chk"));
+    }
+}
+
+static void runMassConservationTestWithBC(const char* tag,
+                                          const std::vector<int>& ncells,
+                                          int max_grid_size,
+                                          const std::string& lattice,
+                                          const std::vector<std::string>& lo_types,
+                                          const std::vector<std::string>& hi_types)
+{
+    setupBoxInputsWithBC(ncells, max_grid_size, lattice, lo_types, hi_types, 1.0);
+    InputParser params;
+    std::unique_ptr<ISimulation> sim = makeSimulation(params);
+    sim->initialize();
+    const int Nsteps = 50;
+    const amrex::Real m0 = totalMassRho(sim->rho());
+    for (int step = 0; step < Nsteps; ++step) { sim->advance(); }
+    const amrex::Real m1 = totalMassRho(sim->rho());
+    const amrex::Real rel = std::abs(m1 - m0) / std::abs(m0);
+    amrex::Print() << "  " << tag << " ncells ";
+    for (auto n : ncells) { amrex::Print() << n << " "; }
+    amrex::Print() << "max_grid " << max_grid_size << " lattice " << lattice
+                   << " m0=" << m0 << " m1=" << m1 << " rel drift=" << rel << "\n";
+    const amrex::Real tol = 1e-12;
+    if (rel > tol) {
+        throw std::runtime_error(std::string(tag) + ": mass drift " +
+                                 std::to_string(rel) + " exceeds tol " + std::to_string(tol));
+    }
+    amrex::Print() << "    [PASS]\n";
+}
+
 static void runMassConservationTest(const char* tag,
                                     const std::vector<int>& ncells,
                                     int max_grid_size,
@@ -182,6 +263,14 @@ int main(int argc, char* argv[])
                                 std::vector<int>{12, 6}, 64, "D2Q9");
         runMassConservationTest("D2Q9 two-box 8x8",
                                 std::vector<int>{8, 8}, 4, "D2Q9");
+        runMassConservationTestWithBC("D2Q9 FreeSlip single-box 8x8",
+                                std::vector<int>{8, 8}, 64, "D2Q9",
+                                std::vector<std::string>{"FreeSlip", "FreeSlip"},
+                                std::vector<std::string>{"FreeSlip", "FreeSlip"});
+        runMassConservationTestWithBC("D2Q9 mixed NoSlip/FreeSlip 8x8",
+                                std::vector<int>{8, 8}, 64, "D2Q9",
+                                std::vector<std::string>{"NoSlip", "FreeSlip"},
+                                std::vector<std::string>{"FreeSlip", "NoSlip"});
 #else
         // 3-D: one test per lattice, single-box
         runMassConservationTest("D3Q15 single-box 6x6x6",
@@ -196,6 +285,19 @@ int main(int argc, char* argv[])
                                 std::vector<int>{8, 8, 8}, 4, "D3Q19");
         runMassConservationTest("D3Q27 multi-box 8x8x8",
                                 std::vector<int>{8, 8, 8}, 4, "D3Q27");
+        // FreeSlip walls are also closed and mass-conserving (specular reflection)
+        runMassConservationTestWithBC("D3Q15 FreeSlip single-box 6x6x6",
+                                std::vector<int>{6, 6, 6}, 64, "D3Q15",
+                                std::vector<std::string>(AMREX_SPACEDIM, "FreeSlip"),
+                                std::vector<std::string>(AMREX_SPACEDIM, "FreeSlip"));
+        runMassConservationTestWithBC("D3Q19 FreeSlip multi-box 8x8x8",
+                                std::vector<int>{8, 8, 8}, 4, "D3Q19",
+                                std::vector<std::string>(AMREX_SPACEDIM, "FreeSlip"),
+                                std::vector<std::string>(AMREX_SPACEDIM, "FreeSlip"));
+        runMassConservationTestWithBC("D3Q27 mixed NoSlip/FreeSlip 8x8x8",
+                                std::vector<int>{8, 8, 8}, 4, "D3Q27",
+                                std::vector<std::string>{"NoSlip", "FreeSlip", "NoSlip"},
+                                std::vector<std::string>{"FreeSlip", "NoSlip", "FreeSlip"});
 #endif
         amrex::Print() << "All mass conservation tests passed.\n";
     }

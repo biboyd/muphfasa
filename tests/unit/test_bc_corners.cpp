@@ -97,6 +97,23 @@ static LatBCManager<LatticeTag> makeNoSlipBCManager()
     return bcm;
 }
 
+// Build a LatBCManager with FreeSlip on every non-periodic face.
+template <typename LatticeTag>
+static LatBCManager<LatticeTag> makeFreeSlipBCManager()
+{
+    LatBCManager<LatticeTag> bcm;
+    for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
+        for (int side : {-1, 1}) {
+            bcm.setFaceBC(dir, side, lbmBCtype::FreeSlip);
+            bcm.setFaceDensity(dir, side, 1.0);
+            amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> zero_vel{AMREX_D_DECL(0., 0., 0.)};
+            bcm.setFaceVel(dir, side, zero_vel);
+        }
+    }
+    bcm.finalize();
+    return bcm;
+}
+
 //==============================================================================
 // MultiFab helpers
 //==============================================================================
@@ -712,6 +729,173 @@ static void testSourceCell()
 }
 
 //==============================================================================
+// Test cases — FreeSlip specular reflection
+//==============================================================================
+
+template <typename LatticeTag>
+static int specularIndex(int n, const amrex::IntVect& code)
+{
+    amrex::IntVect cr = LatticeTag::c(n);
+    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+        if (code[d] != 0) { cr[d] = -cr[d]; }
+    }
+    for (int m = 0; m < LatticeTag::Q; ++m) {
+        if (LatticeTag::c(m) == cr) { return m; }
+    }
+    return -1;
+}
+
+#if AMREX_SPACEDIM == 2
+template <typename LatticeTag>
+static void testFreeSlipSpecular2D()
+{
+    amrex::Box domain(amrex::IntVect{0, 0}, amrex::IntVect{5, 5});
+    amrex::IntVect periodic{AMREX_D_DECL(0, 0, 0)};
+    amrex::Geometry geom = makeGeometry(domain, periodic);
+    amrex::BoxArray ba(domain);
+    ba.maxSize(64);
+    amrex::DistributionMapping dm(ba);
+    amrex::MultiFab mf(ba, dm, LatticeTag::Q, 1);
+
+    fillDeterministicPattern<LatticeTag>(mf);
+    LatBCManager<LatticeTag> bcm = makeFreeSlipBCManager<LatticeTag>();
+    amrex::BCRec bcr = makeBCRecForTest(periodic);
+    applyBCManager<LatticeTag>(mf, geom, bcm, bcr);
+
+    // Verify every ghost population uses specular reflection:
+    // f(g,n) = f(mirror(g), specular(n,code)) where mirror = g +/- e_d for each outside dim
+    // (nghost=1). This differs from bounce-back (opposite) for diagonals.
+    for (amrex::MFIter mfi(mf); mfi.isValid(); ++mfi) {
+        auto const arr = mf.const_array(mfi);
+        const amrex::Box& fab_box = mfi.fabbox();
+        const auto lo = fab_box.smallEnd();
+        const auto hi = fab_box.bigEnd();
+        for (int j = lo[1]; j <= hi[1]; ++j) {
+            for (int i = lo[0]; i <= hi[0]; ++i) {
+                amrex::IntVect ghost{AMREX_D_DECL(i, j, 0)};
+                if (domain.contains(ghost)) { continue; }
+                // compute code for this ghost
+                amrex::IntVect code{AMREX_D_DECL(0,0,0)};
+                if (ghost[0] < domain.smallEnd(0)) code[0] = -1;
+                else if (ghost[0] > domain.bigEnd(0)) code[0] = 1;
+                if (ghost[1] < domain.smallEnd(1)) code[1] = -1;
+                else if (ghost[1] > domain.bigEnd(1)) code[1] = 1;
+
+                amrex::IntVect mirror = ghost;
+                for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+                    if (code[d] < 0) mirror[d] = ghost[d] + 1;
+                    if (code[d] > 0) mirror[d] = ghost[d] - 1;
+                }
+
+                for (int n = 0; n < LatticeTag::Q; ++n) {
+                    amrex::IntVect c = latticeVelocity<LatticeTag>(n);
+                    if (!domain.contains(ghost + c)) { continue; }
+                    const int r = specularIndex<LatticeTag>(n, code);
+                    if (r < 0) {
+                        throw std::runtime_error("FreeSlip specular: lattice not reflection-closed");
+                    }
+                    // expected value is at mirror cell, population r
+                    // mirror is inside domain for nghost=1, so deterministic pattern applies:
+                    // f(mirror, r) = mirror.x*1000 + mirror.y*10 + r*0.1 + 0.5
+                    amrex::Real expected = mirror[0] * 1000 + mirror[1] * 10 + r * 0.1 + 0.5;
+                    amrex::Real got = arr(ghost[0], ghost[1], 0, n);
+                    if (std::abs(got - expected) > 1e-12) {
+                        throw std::runtime_error("FreeSlip specular mismatch at ghost (" +
+                            std::to_string(i) + "," + std::to_string(j) + ") n=" + std::to_string(n) +
+                            " code=(" + std::to_string(code[0]) + "," + std::to_string(code[1]) + ")" +
+                            " r=" + std::to_string(r) + " expected " + std::to_string(expected) +
+                            " got " + std::to_string(got));
+                    }
+                    // Extra check: for axis-aligned populations specular == opposite
+                    // For diagonal at face (code has one non-zero), specular != opposite
+                    const int opp = LatticeTag::opposite(n);
+                    if (code[0] != 0 && code[1] == 0) {
+                        // west/east face: x component flipped only
+                        // axis-aligned x should match opposite, y-axis should not be specular
+                        // but we just verify specular differs from opposite for diagonal
+                        if (c[0] != 0 && c[1] != 0) {
+                            if (r == opp) {
+                                throw std::runtime_error("FreeSlip diagonal at face should differ from bounce-back opposite");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    amrex::Print() << "      [PASS] (specular verified)\n";
+}
+#else
+template <typename LatticeTag>
+static void testFreeSlipSpecular3D()
+{
+    amrex::Box domain(amrex::IntVect{0, 0, 0}, amrex::IntVect{3, 3, 3});
+    amrex::IntVect periodic{AMREX_D_DECL(0, 0, 0)};
+    amrex::Geometry geom = makeGeometry(domain, periodic);
+    amrex::BoxArray ba(domain);
+    ba.maxSize(64);
+    amrex::DistributionMapping dm(ba);
+    amrex::MultiFab mf(ba, dm, LatticeTag::Q, 1);
+    fillDeterministicPattern<LatticeTag>(mf);
+    LatBCManager<LatticeTag> bcm = makeFreeSlipBCManager<LatticeTag>();
+    amrex::BCRec bcr = makeBCRecForTest(periodic);
+    applyBCManager<LatticeTag>(mf, geom, bcm, bcr);
+
+    for (amrex::MFIter mfi(mf); mfi.isValid(); ++mfi) {
+        auto const arr = mf.const_array(mfi);
+        const amrex::Box& fab_box = mfi.fabbox();
+        const auto lo = fab_box.smallEnd();
+        const auto hi = fab_box.bigEnd();
+        for (int k = lo[2]; k <= hi[2]; ++k) {
+            for (int j = lo[1]; j <= hi[1]; ++j) {
+                for (int i = lo[0]; i <= hi[0]; ++i) {
+                    amrex::IntVect ghost{AMREX_D_DECL(i, j, k)};
+                    if (domain.contains(ghost)) { continue; }
+                    amrex::IntVect code{AMREX_D_DECL(0,0,0)};
+                    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+                        if (ghost[d] < domain.smallEnd(d)) code[d] = -1;
+                        else if (ghost[d] > domain.bigEnd(d)) code[d] = 1;
+                    }
+                    amrex::IntVect mirror = ghost;
+                    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+                        if (code[d] < 0) mirror[d] = ghost[d] + 1;
+                        if (code[d] > 0) mirror[d] = ghost[d] - 1;
+                    }
+                    for (int n = 0; n < LatticeTag::Q; ++n) {
+                        amrex::IntVect c = latticeVelocity<LatticeTag>(n);
+                        if (!domain.contains(ghost + c)) { continue; }
+                        const int r = specularIndex<LatticeTag>(n, code);
+                        if (r < 0) {
+                            throw std::runtime_error("FreeSlip 3D specular not closed");
+                        }
+                        amrex::Real expected = mirror[0]*1000 + mirror[1]*10 + mirror[2]*0.1 + r*0.01 + 0.5;
+                        amrex::Real got = arr(ghost[0], ghost[1], ghost[2], n);
+                        if (std::abs(got - expected) > 1e-12) {
+                            throw std::runtime_error("FreeSlip 3D specular mismatch at (" +
+                                std::to_string(i) + "," + std::to_string(j) + "," + std::to_string(k) + ") n=" + std::to_string(n));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // D3Q19 body-diagonal corner (-1,-1,-1) should have zero needed pops, but FreeSlip still handled
+    amrex::Print() << "      [PASS] (specular verified)\n";
+}
+#endif
+
+template <typename LatticeTag>
+static void testFreeSlipSpecular()
+{
+    amrex::Print() << "    FreeSlip specular reflection...\n";
+#if AMREX_SPACEDIM == 2
+    testFreeSlipSpecular2D<LatticeTag>();
+#else
+    testFreeSlipSpecular3D<LatticeTag>();
+#endif
+}
+
+//==============================================================================
 // Test cases — priority table
 //==============================================================================
 
@@ -825,6 +1009,110 @@ static void testPriorityTable()
         }
     }
 
+    // --- FreeSlip priority checks ---
+    // NoSlip outranks FreeSlip.
+    {
+        amrex::Vector<lbmBCtype> types{lbmBCtype::NoSlip, lbmBCtype::FreeSlip};
+        amrex::Vector<amrex::Real> rho{1.0, 1.0};
+        amrex::Vector<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>> vel{
+            makeVelocity(0.0, 0.0), makeVelocity(0.0, 0.0)};
+        auto resolved = resolveBC(types, rho, vel, {"xlo", "ylo"});
+        if (resolved.type != lbmBCtype::NoSlip) {
+            throw std::runtime_error("NoSlip should beat FreeSlip");
+        }
+        if (hasConflictingBC(types)) {
+            throw std::runtime_error("NoSlip + FreeSlip should not conflict (priority resolves)");
+        }
+    }
+    // FreeSlip outranks MovingWall.
+    {
+        amrex::Vector<lbmBCtype> types{lbmBCtype::FreeSlip, lbmBCtype::MovingWall};
+        amrex::Vector<amrex::Real> rho{1.0, 1.0};
+        amrex::Vector<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>> vel{
+            makeVelocity(0.0, 0.0), makeVelocity(0.1, 0.0)};
+        auto resolved = resolveBC(types, rho, vel, {"ylo", "yhi"});
+        if (resolved.type != lbmBCtype::FreeSlip) {
+            throw std::runtime_error("FreeSlip should beat MovingWall");
+        }
+        if (hasConflictingBC(types)) {
+            throw std::runtime_error("FreeSlip + MovingWall should not conflict (priority resolves)");
+        }
+    }
+    // FreeSlip outranks Inflow/Outflow/PressureOutlet.
+    {
+        amrex::Vector<lbmBCtype> types{lbmBCtype::FreeSlip, lbmBCtype::Inflow};
+        amrex::Vector<amrex::Real> rho{1.0, 1.0};
+        amrex::Vector<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>> vel{
+            makeVelocity(0.0, 0.0), makeVelocity(0.5, 0.0)};
+        auto resolved = resolveBC(types, rho, vel, {"xlo", "ylo"});
+        if (resolved.type != lbmBCtype::FreeSlip) {
+            throw std::runtime_error("FreeSlip should beat Inflow");
+        }
+    }
+    {
+        amrex::Vector<lbmBCtype> types{lbmBCtype::FreeSlip, lbmBCtype::Outflow};
+        if (hasConflictingBC(types)) {
+            throw std::runtime_error("FreeSlip + Outflow should not conflict");
+        }
+        amrex::Vector<amrex::Real> rho{1.0, 1.0};
+        amrex::Vector<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>> vel{
+            makeVelocity(0.0, 0.0), makeVelocity(0.0, 0.0)};
+        auto resolved = resolveBC(types, rho, vel, {"xlo", "ylo"});
+        if (resolved.type != lbmBCtype::FreeSlip) {
+            throw std::runtime_error("FreeSlip should beat Outflow");
+        }
+    }
+    {
+        amrex::Vector<lbmBCtype> types{lbmBCtype::FreeSlip, lbmBCtype::PressureOutlet};
+        amrex::Vector<amrex::Real> rho{1.0, 1.0};
+        amrex::Vector<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>> vel{
+            makeVelocity(0.0, 0.0), makeVelocity(0.0, 0.0)};
+        auto resolved = resolveBC(types, rho, vel, {"ylo", "xhi"});
+        if (resolved.type != lbmBCtype::FreeSlip) {
+            throw std::runtime_error("FreeSlip should beat PressureOutlet");
+        }
+    }
+    // Two FreeSlip faces at an edge should NOT conflict (orthogonal free-slip walls allowed).
+    {
+        amrex::Vector<lbmBCtype> types{lbmBCtype::FreeSlip, lbmBCtype::FreeSlip};
+        if (hasConflictingBC(types)) {
+            throw std::runtime_error("two FreeSlips at an edge should not conflict");
+        }
+        amrex::Vector<amrex::Real> rho{1.0, 1.0};
+        amrex::Vector<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>> vel{
+            makeVelocity(0.0, 0.0), makeVelocity(0.0, 0.0)};
+        auto resolved = resolveBC(types, rho, vel, {"xlo", "ylo"});
+        if (resolved.type != lbmBCtype::FreeSlip) {
+            throw std::runtime_error("two FreeSlips should resolve to FreeSlip");
+        }
+    }
+    // Three FreeSlip faces at a corner should NOT conflict and resolve to FreeSlip.
+    {
+        amrex::Vector<lbmBCtype> types{lbmBCtype::FreeSlip, lbmBCtype::FreeSlip, lbmBCtype::FreeSlip};
+        if (hasConflictingBC(types)) {
+            throw std::runtime_error("three FreeSlips at a corner should not conflict");
+        }
+        amrex::Vector<amrex::Real> rho{1.0, 1.0, 1.0};
+        amrex::Vector<amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>> vel{
+            makeVelocity(0.0, 0.0), makeVelocity(0.0, 0.0), makeVelocity(0.0, 0.0)};
+        auto resolved = resolveBC(types, rho, vel, {"xlo", "ylo", "zlo"});
+        if (resolved.type != lbmBCtype::FreeSlip) {
+            throw std::runtime_error("three FreeSlips should resolve to FreeSlip");
+        }
+    }
+    // bcRank ordering check
+    {
+        if (!(bcRank(lbmBCtype::NoSlip) > bcRank(lbmBCtype::FreeSlip) &&
+              bcRank(lbmBCtype::FreeSlip) > bcRank(lbmBCtype::MovingWall) &&
+              bcRank(lbmBCtype::MovingWall) > bcRank(lbmBCtype::Inflow) &&
+              bcRank(lbmBCtype::Inflow) > bcRank(lbmBCtype::Outflow))) {
+            throw std::runtime_error("bcRank ordering violated: NoSlip > FreeSlip > MovingWall > Inflow > Outflow");
+        }
+        if (bcRank(lbmBCtype::FreeSlip) != 3 || bcRank(lbmBCtype::NoSlip) != 4) {
+            throw std::runtime_error("bcRank values changed for FreeSlip/NoSlip");
+        }
+    }
+
     amrex::Print() << "      [PASS]\n";
 }
 
@@ -911,6 +1199,32 @@ static void testPressureOutletKernel()
 // Lattice driver
 //==============================================================================
 
+// Additional coverage checks specifically for FreeSlip walls
+template <typename LatticeTag>
+static void testFreeSlipCoverage()
+{
+    amrex::Print() << "    FreeSlip coverage: single non-periodic box...\n";
+#if AMREX_SPACEDIM == 2
+    amrex::Box domain(amrex::IntVect{0, 0}, amrex::IntVect{3, 3});
+#else
+    amrex::Box domain(amrex::IntVect{0, 0, 0}, amrex::IntVect{3, 3, 3});
+#endif
+    amrex::IntVect periodic{AMREX_D_DECL(0, 0, 0)};
+    amrex::Geometry geom = makeGeometry(domain, periodic);
+    amrex::BoxArray ba(domain);
+    ba.maxSize(64);
+    amrex::DistributionMapping dm(ba);
+    amrex::MultiFab mf(ba, dm, LatticeTag::Q, 1);
+    fillWithNaN<LatticeTag>(mf);
+    std::mt19937 rng(99);
+    fillValidWithRandom<LatticeTag>(mf, rng);
+    LatBCManager<LatticeTag> bcm = makeFreeSlipBCManager<LatticeTag>();
+    amrex::BCRec bcr = makeBCRecForTest(periodic);
+    applyBCManager<LatticeTag>(mf, geom, bcm, bcr);
+    checkCoverage<LatticeTag>(mf, geom);
+    amrex::Print() << "      [PASS]\n";
+}
+
 template <typename LatticeTag>
 void runForLattice(const char* name)
 {
@@ -921,6 +1235,8 @@ void runForLattice(const char* name)
     testCoveragePeriodicX<LatticeTag>();
     testCoverageTwoBoxes<LatticeTag>();
     testSourceCell<LatticeTag>();
+    testFreeSlipSpecular<LatticeTag>();
+    testFreeSlipCoverage<LatticeTag>();
     testPressureOutletKernel<LatticeTag>();
 }
 
