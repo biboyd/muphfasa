@@ -59,7 +59,7 @@ public:
 
     // ── Boundary conditions ───────────────────────────────────────────────
     // bc.lo_type = <x> [<y> [<z>]], bc.hi_type = <x> [<y> [<z>]], one name
-    // per direction, each "NoSlip" | "MovingWall" | "Inflow" | "InflowParabolic" | "Outflow" |
+    // per direction, each "NoSlip" | "FreeSlip" | "MovingWall" | "Inflow" | "InflowParabolic" | "Outflow" |
     // "PressureOutlet" | "Periodic"
     // Returned array order matches muphfasa::faceIndex(dir, bound) in
     // BoundaryConditions.H: [xlo, xhi, ylo, yhi, zlo, zhi].

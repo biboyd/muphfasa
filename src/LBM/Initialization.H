@@ -75,7 +75,7 @@ RelaxOutcome relaxOutcome(amrex::Real residual, amrex::Real tol,
 //                   change counts towards convergence. If it never settles the target is
 //                   incompatible with the open faces (e.g. an Inflow into a quiescent
 //                   target with no outlet: mass accumulates) and max_iter is the outcome.
-//   Conserved       only Periodic / NoSlip / MovingWall faces: mass is conserved, the mean
+//   Conserved       only Periodic / NoSlip / FreeSlip / MovingWall faces: mass is conserved, the mean
 //                   is set by the initial mass and should not move. Bouzidi EB walls are not
 //                   mass-conservative, so with EB it creeps without end; that creep is not
 //                   counted (the relaxation would never finish) but reported.

@@ -9,12 +9,13 @@ lbmBCtype parselbmBCtype(const std::string& name)
 {
     if (name == "MovingWall")  { return lbmBCtype::MovingWall;  }
     if (name == "NoSlip")      { return lbmBCtype::NoSlip;  }
+    if (name == "FreeSlip")    { return lbmBCtype::FreeSlip;  }
     if (name == "Inflow")      { return lbmBCtype::Inflow;  }
     if (name == "InflowParabolic") { return lbmBCtype::InflowParabolic; }
     if (name == "Outflow")     { return lbmBCtype::Outflow; }
     if (name == "PressureOutlet") { return lbmBCtype::PressureOutlet; }
     amrex::Abort("parselbmBCtype: unrecognized BC name \"" + name +
-                 "\" (expected MovingWall, NoSlip, Inflow, InflowParabolic, Outflow, or PressureOutlet; Periodic faces "
+                 "\" (expected MovingWall, NoSlip, FreeSlip, Inflow, InflowParabolic, Outflow, or PressureOutlet; Periodic faces "
                  "must be filtered out before calling this)");
     return lbmBCtype::NoSlip;
 }
@@ -54,6 +55,11 @@ bool hasConflictingBC(const amrex::Vector<lbmBCtype>& face_types) noexcept {
         if (t == lbmBCtype::MovingWall) nMoving++;
     }
     if (nMoving > 1) conflict = true;
+
+    // FreeSlip behaves like a wall: two distinct FreeSlip faces at a corner are
+    // allowed (orthogonal free-slip walls), analogous to NoSlip. No extra
+    // conflict check needed beyond the moving-wall case; priority (NoSlip >
+    // FreeSlip > MovingWall) resolves mixed wall types at edges/corners.
 
     return conflict;
 }

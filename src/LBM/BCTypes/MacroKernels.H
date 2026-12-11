@@ -101,6 +101,28 @@ void faceParabola(const amrex::IntVect& iv, const amrex::IntVect& code, const am
     }
 }
 
+// Free-slip (symmetry) for the macroscopic velocity: normal component
+// anti-symmetric (0 on the face), tangential components symmetric (even
+// reflection). At edges/corners every outside-dim component is negated,
+// matching the lattice specular reflection. Density uses zeroGradient.
+// `code` marks outside directions (non-zero). Assumes dest holds
+// AMREX_SPACEDIM velocity components (numcomp==AMREX_SPACEDIM).
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+void freeSlip(const amrex::IntVect& iv, const amrex::IntVect& code, const amrex::Box& domain,
+              amrex::Array4<amrex::Real> const& dest, int dcomp, int numcomp) noexcept
+{
+    AMREX_ASSERT(numcomp == AMREX_SPACEDIM);
+    amrex::IntVect mirror = iv;
+    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+        if (code[d] < 0) { mirror[d] = 2 * domain.smallEnd(d) - 1 - iv[d]; }
+        if (code[d] > 0) { mirror[d] = 2 * domain.bigEnd(d) + 1 - iv[d]; }
+    }
+    for (int n = 0; n < numcomp; ++n) {
+        const amrex::Real s = (code[n] != 0) ? amrex::Real(-1.0) : amrex::Real(1.0);
+        dest(iv, dcomp + n) = s * dest(mirror, dcomp + n);
+    }
+}
+
 } // namespace muphfasa::macro
 
 #endif // MUPHFASA_MACRO_KERNELS_H

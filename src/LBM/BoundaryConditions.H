@@ -16,11 +16,13 @@
 // InflowParabolic: Inflow with a parabolic face profile, U = Uin * profile(x)
 // (see BCTypes/InflowProfileKernel.H); Uin is the peak velocity.
 //
-// Priority resolution at edges/corners: NoSlip(3) > MovingWall(2) >
+// Priority resolution at edges/corners: NoSlip(4) > FreeSlip(3) > MovingWall(2) >
 // Inflow = InflowParabolic(1) > Outflow = PressureOutlet(0). Winner type among
 // touching faces determines BC; rho/U are averaged over faces of the winning
 // type only. Two different inflow/outflow types (Inflow, InflowParabolic,
 // Outflow, PressureOutlet) meeting at one edge/corner abort.
+// Mixed wall types (NoSlip/FreeSlip/MovingWall) at an edge/corner resolve
+// by priority (NoSlip wins over FreeSlip wins over MovingWall).
 //
 // The managers are copied by value into device kernels, so the base class has
 // no virtual functions: each derived class supplies its own operator().
@@ -32,6 +34,7 @@
 #include "BCTypes/NoSlipKernel.H"
 #include "BCTypes/InflowKernel.H"
 #include "BCTypes/InflowProfileKernel.H"
+#include "BCTypes/FreeSlipKernel.H"
 #include "BCTypes/OutflowKernel.H"
 #include "BCTypes/PressureOutletKernel.H"
 #include "BCTypes/MacroKernels.H"
@@ -53,7 +56,7 @@ inline constexpr int faceIndex(int dir, int bound) noexcept {
     return 2 * dir + (bound < 0 ? 0 : 1);
 }
 
-enum class lbmBCtype { MovingWall, NoSlip, Inflow, InflowParabolic, Outflow, PressureOutlet, Periodic };
+enum class lbmBCtype { MovingWall, NoSlip, FreeSlip, Inflow, InflowParabolic, Outflow, PressureOutlet, Periodic };
 
 inline constexpr int kCustomBCSentinel = amrex::BCType::user_1;
 static_assert(kCustomBCSentinel != amrex::BCType::int_dir &&
@@ -96,7 +99,8 @@ int ghostClass(const amrex::IntVect& code) noexcept {
 // ── Priority resolution ────────────────────────────────────────────────
 inline int bcRank(lbmBCtype t) noexcept {
     switch (t) {
-        case lbmBCtype::NoSlip:     return 3;
+        case lbmBCtype::NoSlip:     return 4;
+        case lbmBCtype::FreeSlip:   return 3;
         case lbmBCtype::MovingWall: return 2;
         case lbmBCtype::Inflow:     return 1;
         case lbmBCtype::InflowParabolic: return 1;
@@ -222,6 +226,9 @@ public:
             case lbmBCtype::NoSlip:
                 NoSlipKernel<LatticeTag>::apply(iv, dest, domain);
                 break;
+            case lbmBCtype::FreeSlip:
+                FreeSlipKernel<LatticeTag>::apply(iv, dest, domain, code);
+                break;
             case lbmBCtype::Inflow:
                 InflowKernel<LatticeTag>::apply(iv, dest, domain, rbc->rho, rbc->U);
                 break;
@@ -250,6 +257,7 @@ public:
 //   resolved type    rho                     u
 //   NoSlip           rho on the face         0 on the face
 //   MovingWall       rho on the face         U_wall on the face
+//   FreeSlip         zero gradient           free-slip (normal 0, tangential Neumann)
 //   Inflow           zero gradient           U_in on the face
 //   InflowParabolic  zero gradient           U_in * profile on the face
 //   Outflow          zero gradient           zero gradient
@@ -285,6 +293,10 @@ public:
             case lbmBCtype::NoSlip:
             case lbmBCtype::MovingWall:
                 macro::faceValue(iv, code, domain, dest, dcomp, numcomp, face_value);
+                break;
+            case lbmBCtype::FreeSlip:
+                if (m_velocity) { macro::freeSlip(iv, code, domain, dest, dcomp, numcomp); }
+                else            { macro::zeroGradient(iv, code, domain, dest, dcomp, numcomp); }
                 break;
             case lbmBCtype::Inflow:
                 if (m_velocity) { macro::faceValue(iv, code, domain, dest, dcomp, numcomp, face_value); }
