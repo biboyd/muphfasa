@@ -12,6 +12,11 @@
 #include <LBM/CollisionParams.H>
 #include <LBM/Units.H>
 
+#ifdef AMREX_USE_EB
+#include <AMReX_EBFabFactory.H>
+#include <AMReX_MultiCutFab.H>
+#endif
+
 namespace muphfasa {
 
 class ISimulation
@@ -22,7 +27,11 @@ public:
     // ── Lifecycle ─────────────────────────────────────────────────────────
     virtual void initialize() = 0;
     virtual void advance() = 0;
-    virtual void updateMacroscopic(int step, bool phys) = 0;
+    virtual void updateMacroscopic(int step, bool phys = true) = 0;
+    // Convert the cached macroscopic fields (rho, vel) from lattice to
+    // physical units in place, without recomputing them from the
+    // populations (no streaming).
+    virtual void convertMacroToPhysical() = 0;
     virtual void writeOutput(int step) = 0;
 
     // ── State accessors ───────────────────────────────────────────────────
@@ -45,6 +54,13 @@ public:
     virtual const CollisionRates& collisionRates() const noexcept = 0;
     virtual const UnitConverter& units() const noexcept = 0;
     virtual const amrex::Geometry& geom() const noexcept = 0;
+    virtual bool hasEB() const noexcept = 0;
+#ifdef AMREX_USE_EB
+    // Valid only if hasEB(): the EB factory (node types, vfrac) and the
+    // per-link wall fractions (see LBM/BCTypes/EmbeddedBoundary.H).
+    virtual const amrex::EBFArrayBoxFactory& EBFactory() const noexcept = 0;
+    virtual const amrex::MultiCutFab& qval() const noexcept = 0;
+#endif
 };
 
 } // namespace muphfasa

@@ -65,12 +65,17 @@ struct RateReport {
 };
 
 // MomentClasses present in a lattice's MRT basis (0 for an unknown name).
+// Only the lattices of the build dimension exist (LatticeDescriptor.H).
 inline unsigned mrtClassMask(const std::string& lattice)
 {
+#if (AMREX_SPACEDIM == 2)
+    if (lattice == "D2Q5")  { return mrt::classMask<D2Q5>(); }
     if (lattice == "D2Q9")  { return mrt::classMask<D2Q9>(); }
+#else
     if (lattice == "D3Q15") { return mrt::classMask<D3Q15>(); }
     if (lattice == "D3Q19") { return mrt::classMask<D3Q19>(); }
     if (lattice == "D3Q27") { return mrt::classMask<D3Q27>(); }
+#endif
     return 0;
 }
 
@@ -202,12 +207,22 @@ inline CollisionRates resolveCollisionRates(const CollisionInputs& in, amrex::Re
     if (!any_set && in.bad_mrt_keys.empty()) {
         rep.notes.push_back("MRT with all-default rates is identical to TRT; TRT is cheaper");
     }
-    if (any_set && hasClass(r.class_mask, MomentClass::Qflux) && hasClass(r.class_mask, MomentClass::M)) {
-        const Real sq = r.rate[static_cast<int>(MomentClass::Qflux)];
-        const Real sm = r.rate[static_cast<int>(MomentClass::M)];
-        if (sq != sm) {
-            rep.notes.push_back("s_q != s_m: the magic-parameter wall exactness (e.g. magic_param = 3/16) "
-                                "needs every odd class at the same rate");
+    if (any_set) {
+        // Odd classes the lattice has (q, m, and t on D3Q27): wall exactness needs one shared rate.
+        std::string odd_keys;
+        Real odd_rate = Real(0);
+        bool first = true, odd_differ = false;
+        for (int c = 0; c < kNumMomentClasses; ++c) {
+            const auto cls = static_cast<MomentClass>(c);
+            if (!isOddClass(cls) || !hasClass(r.class_mask, cls)) { continue; }
+            odd_keys += std::string(first ? "" : ", ") + kMrtRateKey[c];
+            if (!first && r.rate[c] != odd_rate) { odd_differ = true; }
+            odd_rate = r.rate[c];
+            first = false;
+        }
+        if (odd_differ) {
+            rep.notes.push_back("odd-class rates (" + odd_keys + ") differ: the magic-parameter wall "
+                                "exactness (e.g. magic_param = 3/16) needs every odd class at the same rate");
         }
     }
     return r;

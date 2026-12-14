@@ -60,6 +60,29 @@ void testOppositeNegation()
     amrex::Print() << "  [PASS] opposite[] negation  (Q=" << LatticeTag::Q << ")\n";
 }
 
+// c(q) must agree component-wise with cx/cy/cz, have AMREX_SPACEDIM entries and
+// satisfy c(opposite(q)) == -c(q) (so iv + c(q) and iv + c(opposite(q)) are the
+// two neighbours a link connects).
+template <typename LatticeTag>
+void testIntVectVelocity()
+{
+    for (int q = 0; q < LatticeTag::Q; ++q) {
+        const amrex::IntVect c = LatticeTag::c(q);
+        if (c[0] != LatticeTag::cx(q) || c[1] != LatticeTag::cy(q))
+            throw std::runtime_error("c(q) != (cx,cy) at q=" + std::to_string(q));
+#if (AMREX_SPACEDIM == 3)
+        // (an IntVect only has a z entry in a 3D build; a 2D lattice there has cz = 0)
+        int cz = 0;
+        if constexpr (LatticeTag::D == 3) { cz = LatticeTag::cz(q); }
+        if (c[2] != cz)
+            throw std::runtime_error("c(q) != cz at q=" + std::to_string(q));
+#endif
+        if (LatticeTag::c(LatticeTag::opposite(q)) != -c)
+            throw std::runtime_error("c(opposite(q)) != -c(q) at q=" + std::to_string(q));
+    }
+    amrex::Print() << "  [PASS] c(q) IntVect  (Q=" << LatticeTag::Q << ")\n";
+}
+
 template <typename LatticeTag>
 void testUniqueness()
 {
@@ -118,6 +141,7 @@ void runAll(const char* name)
     testWeightSum<LatticeTag>();
     testOppositeInvolution<LatticeTag>();
     testOppositeNegation<LatticeTag>();
+    testIntVectVelocity<LatticeTag>();
     testUniqueness<LatticeTag>();
     testIsotropy<LatticeTag>();
     testSoundSpeed<LatticeTag>();
@@ -131,11 +155,14 @@ int main(int argc, char* argv[])
     {
         amrex::Print() << "\n=== Lattice descriptor tests ===\n";
 
+#if (AMREX_SPACEDIM == 2)
+        runAll<muphfasa::D2Q5>("D2Q5");
         runAll<muphfasa::D2Q9>("D2Q9");
+#else
         runAll<muphfasa::D3Q15>("D3Q15");
         runAll<muphfasa::D3Q19>("D3Q19");
         runAll<muphfasa::D3Q27>("D3Q27");
-
+#endif
         amrex::Print() << "All lattice tests passed.\n";
     }
     amrex::Finalize();

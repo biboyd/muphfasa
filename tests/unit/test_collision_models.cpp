@@ -19,7 +19,6 @@
 
 #include "IO/InputParser.H"
 #include "LBM/Collision.H"
-#include "LBM/CollisionKernels.H"
 #include "LBM/CollisionParams.H"
 #include "LBM/LatticeDescriptor.H"
 #include "LBM/Macroscopic.H"
@@ -62,7 +61,7 @@ template <typename L, typename CM>
 std::vector<amrex::Real> collide(const amrex::GpuArray<amrex::Real, L::Q>& f_in,
                                  const CollisionParams<L, CM>& p, bool forced, const Vec& F)
 {
-    amrex::GpuArray<amrex::Real, L::Q> f = f_in;   // MRT works in place
+    const amrex::GpuArray<amrex::Real, L::Q>& f = f_in;
     const amrex::Real rho = computeDensityCell<L>(f);
 #if (AMREX_SPACEDIM == 2)
     const Vec u = forced ? computeVelocityCell2D<L>(f, rho, F) : computeVelocityCell2D<L>(f, rho);
@@ -71,8 +70,8 @@ std::vector<amrex::Real> collide(const amrex::GpuArray<amrex::Real, L::Q>& f_in,
 #endif
     amrex::FArrayBox fab(amrex::Box(amrex::IntVect(0), amrex::IntVect(0)), L::Q, amrex::The_Cpu_Arena());
     auto out = fab.array();
-    if (forced) { CollideCell<CM>::template apply<L, true>(f, rho, u, F, p, out, 0, 0, 0); }
-    else        { CollideCell<CM>::template apply<L, false>(f, rho, u, F, p, out, 0, 0, 0); }
+    if (forced) { collideCell<L, CM>(0, 0, 0, f, rho, u, p, GuoForce{F}, out); }
+    else        { collideCell<L, CM>(0, 0, 0, f, rho, u, p, NoForce{}, out); }
     std::vector<amrex::Real> r(L::Q);
     for (int q = 0; q < L::Q; ++q) { r[q] = out(0, 0, 0, q); }
     return r;
@@ -118,7 +117,7 @@ void testLattice(std::mt19937& rng)
         for (int d = 0; d < D; ++d) { u0[d] = 0.05 * uni(rng); F[d] = 1e-3 * uni(rng); }
         amrex::GpuArray<amrex::Real, L::Q> f;
         for (int q = 0; q < L::Q; ++q) {
-            f[q] = detail::feqCell<L>(rho0, u0, q) * (1.0 + 0.02 * uni(rng));
+            f[q] = computeEquilibriumCell<L>(rho0, u0, q) * (1.0 + 0.02 * uni(rng));
         }
 
         const amrex::Real wp = rate(rng), wm = rate(rng);
@@ -165,8 +164,8 @@ void testLattice(std::mt19937& rng)
                 for (const auto* post : {&trt, &mrt_rnd}) {
                     amrex::Real pin[3][3] = {}, pout[3][3] = {};
                     for (int q = 0; q < L::Q; ++q) {
-                        const amrex::Real fneq = f[q] - detail::feqCell<L>(rho, u, q);
-                        const amrex::Real gneq = (*post)[q] - detail::feqCell<L>(rho, u, q);
+                        const amrex::Real fneq = f[q] - computeEquilibriumCell<L>(rho, u, q);
+                        const amrex::Real gneq = (*post)[q] - computeEquilibriumCell<L>(rho, u, q);
                         for (int a = 0; a < D; ++a) {
                             for (int b = 0; b < D; ++b) {
                                 pin[a][b]  += cdir<L>(q, a) * cdir<L>(q, b) * fneq;
@@ -265,6 +264,30 @@ void testResolver()
         resolve(z, 0.8, rz);
         if (D == 2) { check(!rz.warnings.empty(), "s_zeta on D2Q9 should warn"); }
     }
+    {   // odd-class note: fires when the odd rates the lattice has (q, m, t) differ
+        auto oddNote = [] (const RateReport& rep) {
+            for (const auto& n : rep.notes) { if (n.find("odd-class") != std::string::npos) { return true; } }
+            return false;
+        };
+        auto mrtRates = [&] (const std::string& lattice, amrex::Real sq, std::optional<amrex::Real> sm,
+                             std::optional<amrex::Real> st) {
+            CollisionInputs in; in.model = "MRT";
+            in.mrt[static_cast<int>(MomentClass::Qflux)] = sq;
+            in.mrt[static_cast<int>(MomentClass::M)] = sm;
+            in.mrt[static_cast<int>(MomentClass::T)] = st;
+            RateReport rep;
+            resolveCollisionRates(in, 0.8, lattice, rep);
+            return rep;
+        };
+        if (D == 2) {
+            check(!oddNote(mrtRates("D2Q9", 1.2, {}, {})), "D2Q9 has one odd class: no odd-class note");
+        } else {
+            check(!oddNote(mrtRates("D3Q19", 1.2, 1.2, {})), "D3Q19 s_q == s_m: no odd-class note");
+            check(oddNote(mrtRates("D3Q19", 1.2, 1.5, {})), "D3Q19 s_q != s_m should note");
+            check(oddNote(mrtRates("D3Q27", 1.2, 1.2, 1.8)), "D3Q27 s_t != s_q should note");
+            check(!oddNote(mrtRates("D3Q27", 1.2, 1.2, 1.2)), "D3Q27 equal odd rates: no odd-class note");
+        }
+    }
 }
 
 // SimulationImpl::viscosity() for each model.
@@ -326,6 +349,7 @@ int main(int argc, char* argv[])
         amrex::Print() << "\n=== Collision model tests (DIM=" << AMREX_SPACEDIM << ") ===\n";
         std::mt19937 rng(2024);
 #if (AMREX_SPACEDIM == 2)
+        testLattice<D2Q5>(rng);
         testLattice<D2Q9>(rng);
 #else
         testLattice<D3Q15>(rng);

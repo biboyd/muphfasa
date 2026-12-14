@@ -42,14 +42,27 @@ struct BounceBack
                        ) noexcept
     {
         for (int n = 0; n < LatticeTag::Q; ++n) {
-            amrex::IntVect c = amrex::IntVect{AMREX_D_DECL(LatticeTag::cx(n), LatticeTag::cy(n), LatticeTag::cz(n))};
+            amrex::IntVect c = LatticeTag::c(n);
 
             const amrex::IntVect src = iv + c;
             if (domain.contains(src) && f.contains(src)) {
-                int opp_n = LatticeTag::opposite(n);
-                f(iv, n) = f(src, opp_n) + contrib(opp_n, rho, U);
+                applyDir(iv, n, f, rho, U);
             }
         }
+    }
+
+    // Single-population form: f(g, n) = f(g + c_n, opposite(n)) + contrib.
+    // The caller guarantees g + c_n is a valid fluid source (domain walls
+    // check the domain, embedded boundaries use the wall-link list).
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static void applyDir(const amrex::IntVect& iv, int n,
+                         amrex::Array4<amrex::Real> const& f,
+                         amrex::Real rho,
+                         amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& U) noexcept
+    {
+        const amrex::IntVect c = LatticeTag::c(n);
+        const int opp_n = LatticeTag::opposite(n);
+        f(iv, n) = f(iv + c, opp_n) + contrib(opp_n, rho, U);
     }
 
     private:
@@ -59,7 +72,7 @@ struct BounceBack
         amrex::Real cdotu = AMREX_D_TERM(LatticeTag::cx(opp_n) * U[0],
                                         + LatticeTag::cy(opp_n) * U[1],
                                         + LatticeTag::cz(opp_n) * U[2]);
-        return -2. * rho * LatticeTag::weights(opp_n) * cdotu * LatticeTag::cs2inv;
+        return -amrex::Real(2.0) * rho * LatticeTag::weights(opp_n) * cdotu * LatticeTag::cs2inv;
     }
 };
 

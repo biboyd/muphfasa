@@ -14,6 +14,7 @@
 
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <sstream>
 #include <vector>
 
@@ -37,7 +38,7 @@ void writeCheckpoint(const std::string&     dir_name,
         std::ofstream hdr(dir_name + "/Header");
         hdr << kCheckpointVersion << "\n";
         hdr << step << "\n";
-        hdr << std::setprecision(17) << time << "\n";
+        hdr << std::setprecision(std::numeric_limits<amrex::Real>::max_digits10) << time << "\n";
         hdr << geom.Domain() << "\n";
         hdr << f_mf.nComp() << "\n";
         hdr << f_mf.nGrowVect() << "\n";

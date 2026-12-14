@@ -5,6 +5,7 @@
 
 #include "Equilibrium.H"
 #include "LatticeDescriptor.H"
+#include "Macroscopic.H"
 
 #include <AMReX_BLProfiler.H>
 #include <AMReX_GpuLaunch.H>
@@ -12,20 +13,15 @@
 namespace muphfasa {
 
 // ── computeEquilibriumCell ────────────────────────────────────────────────
-// Reads u out of vel(i,j,k,*) and delegates to computeEquilibriumCell2D/3D.
+// Reads u out of vel(i,j,k,*) and delegates to the dimension-generic variant
+// (computeEquilibriumCell2D/3D).
 template <typename LatticeTag>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 amrex::Real computeEquilibriumCell(const amrex::Real rho,
                                    amrex::Array4<amrex::Real const> const& vel,
                                    int i, int j, int k, int n) noexcept
 {
-#if (AMREX_SPACEDIM == 2)
-    const amrex::GpuArray<amrex::Real, 2> u = {vel(i, j, k, 0), vel(i, j, k, 1)};
-    return computeEquilibriumCell2D<LatticeTag>(rho, u, n);
-#else
-    const amrex::GpuArray<amrex::Real, 3> u = {vel(i, j, k, 0), vel(i, j, k, 1), vel(i, j, k, 2)};
-    return computeEquilibriumCell3D<LatticeTag>(rho, u, n);
-#endif
+    return computeEquilibriumCell<LatticeTag>(rho, loadVelocityCell(vel, i, j, k), n);
 }
 
 // ── compute kernel ─────────────────────────────────────────────────────
@@ -69,6 +65,7 @@ void computeEquilibriumMF(const amrex::MultiFab& rho_mf,
 // ── Explicit instantiations ───────────────────────────────────────────────
 // Dimension-matched only: computeEquilibriumCell branches on AMREX_SPACEDIM.
 #if (AMREX_SPACEDIM == 2)
+template amrex::Real computeEquilibriumCell<D2Q5>(const amrex::Real, amrex::Array4<amrex::Real const> const&, int, int, int, int);
 template amrex::Real computeEquilibriumCell<D2Q9>(const amrex::Real, amrex::Array4<amrex::Real const> const&, int, int, int, int);
 #else
 template amrex::Real computeEquilibriumCell<D3Q15>(const amrex::Real, amrex::Array4<amrex::Real const> const&, int, int, int, int);
@@ -77,6 +74,7 @@ template amrex::Real computeEquilibriumCell<D3Q27>(const amrex::Real, amrex::Arr
 #endif
 
 #if (AMREX_SPACEDIM == 2)
+template void computeEquilibrium<D2Q5>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 template void computeEquilibrium<D2Q9>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 #else
 template void computeEquilibrium<D3Q15>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
@@ -85,6 +83,7 @@ template void computeEquilibrium<D3Q27>(const amrex::Box&, amrex::Array4<const a
 #endif
 
 #if (AMREX_SPACEDIM == 2)
+template void computeEquilibriumMF<D2Q5>(const amrex::MultiFab&, const amrex::MultiFab&, amrex::MultiFab&);
 template void computeEquilibriumMF<D2Q9>(const amrex::MultiFab&, const amrex::MultiFab&, amrex::MultiFab&);
 #else
 template void computeEquilibriumMF<D3Q15>(const amrex::MultiFab&, const amrex::MultiFab&, amrex::MultiFab&);

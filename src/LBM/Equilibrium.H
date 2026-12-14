@@ -35,9 +35,9 @@ amrex::Real computeEquilibriumCell2D(const amrex::Real rho,
     const amrex::Real cdotu = LatticeTag::cx(n) * u[0] + LatticeTag::cy(n) * u[1];
 
     return LatticeTag::weights(n) * rho *
-           (1 + LatticeTag::cs2inv * cdotu
-              + 0.5 * LatticeTag::cs2inv * LatticeTag::cs2inv * cdotu * cdotu
-              - 0.5 * LatticeTag::cs2inv * u_sq);
+           (amrex::Real(1.0) + LatticeTag::cs2inv * cdotu
+              + amrex::Real(0.5) * LatticeTag::cs2inv * LatticeTag::cs2inv * cdotu * cdotu
+              - amrex::Real(0.5) * LatticeTag::cs2inv * u_sq);
 }
 
 template <typename LatticeTag>
@@ -51,9 +51,25 @@ amrex::Real computeEquilibriumCell3D(const amrex::Real rho,
                              + LatticeTag::cz(n) * u[2];
 
     return LatticeTag::weights(n) * rho *
-           (1 + LatticeTag::cs2inv * cdotu
-              + 0.5 * LatticeTag::cs2inv * LatticeTag::cs2inv * cdotu * cdotu
-              - 0.5 * LatticeTag::cs2inv * u_sq);
+           (amrex::Real(1.0) + LatticeTag::cs2inv * cdotu
+              + amrex::Real(0.5) * LatticeTag::cs2inv * LatticeTag::cs2inv * cdotu * cdotu
+              - amrex::Real(0.5) * LatticeTag::cs2inv * u_sq);
+}
+
+// Dimension-generic variant (u has AMREX_SPACEDIM components): computeEquilibriumCell2D
+// in a 2-D build, computeEquilibriumCell3D in a 3-D build. For kernels written once
+// for both dimensions (Collision.H collideCell, Initialization.cpp).
+template <typename LatticeTag>
+AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+amrex::Real computeEquilibriumCell(const amrex::Real rho,
+                                   amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& u,
+                                   int n) noexcept
+{
+#if (AMREX_SPACEDIM == 2)
+    return computeEquilibriumCell2D<LatticeTag>(rho, u, n);
+#else
+    return computeEquilibriumCell3D<LatticeTag>(rho, u, n);
+#endif
 }
 
 // ── array-level kernel ─────────────────────────────────────────────────

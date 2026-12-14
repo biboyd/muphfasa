@@ -1,0 +1,55 @@
+# Regression test: iterative (fixed-velocity) initialization on a Taylor-Green vortex.
+# Doubly periodic NxN domain, one vortex pair per side (see ../tgv2d/TgvAnalytic.H).
+# InitData.cpp (this directory) prescribes the exact t=0 VELOCITY with rho = 1.
+# main.cpp runs this case twice, once per init.strategy (equilibrium, relax),
+# and compares both against the exact solution (velocity AND pressure/density).
+
+grid.ncells      = 64 64
+grid.max_grid_size = 64
+grid.n_ghost     = 1
+
+# nu_lat = 0.1 (tau = 0.8) on N = 64: the vortex decays by exp(-2 nu k^2 t) with
+# k = 2 pi / 64, i.e. 1/e in ~520 steps. main.cpp only needs the first few
+# acoustic crossing times, test.nsteps below.
+sim.max_step     = 600
+sim.stop_time    = -1.0
+
+lbm.lattice_type = D2Q9
+lbm.tau          = 0.8
+
+# With lbm.tau pinned and these scales the lattice amplitude is u0_lat = 0.098
+# whatever units.ref_velocity is (see tgv2d/inputs); that is a deliberately large
+# Mach number (~0.17), so the O(u0^2) density inconsistency of the equilibrium
+# start is clearly visible.
+units.ref_length    = 1.0
+units.ref_velocity  = 0.005
+units.Re            = 10
+
+bc.lo_type = Periodic  Periodic
+bc.hi_type = Periodic  Periodic
+
+geometry.prob_lo    = 0.0  0.0
+geometry.prob_hi    = 6.283185307179586  6.283185307179586
+
+amr.plot_int        = 0
+amr.chk_int         = 0
+amr.plot_file       = plt
+amr.check_file      = chk
+
+# init.* is set by main.cpp for each of its two runs; convergence settings of the
+# relaxation (see InputParser.H):
+init.tol            = 1e-10
+init.max_iter       = 20000
+init.check_interval = 10
+
+# main.cpp checks (see its header). Measured with these inputs, relax / equilibrium:
+#   max|rho - rho_exact| at t=0 and as a peak over the window  0.39
+#   peak max|u - u_exact|                                       0.53
+# and the relaxed start reports the exact velocity at t=0 to ~1e-16.
+test.nsteps         = 300
+test.sample_int     = 10
+test.rho0_ratio     = 0.6
+test.rho_peak_ratio = 0.6
+test.u_peak_ratio   = 0.8
+test.u0_tol         = 1.0e-12
+test.mass_tol       = 1.0e-12

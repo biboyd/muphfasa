@@ -20,7 +20,7 @@ void streamArr(const amrex::Box& box,
     BL_PROFILE("default_stream()");
 
     amrex::ParallelFor(box, LatticeTag::Q, [=] AMREX_GPU_DEVICE(int i, int j, int k, int n) {
-        f_out_arr(i, j, k, n) = streamCell<LatticeTag>(f_in_arr, i, j, k, n);
+        f_out_arr(i, j, k, n) = streamPop<LatticeTag>(f_in_arr, i, j, k, n);
     });
 }
 
@@ -49,16 +49,18 @@ void streamMF(const amrex::MultiFab& f_in,
 }
 
 // ── Explicit instantiations ───────────────────────────────────────────────
-// Dimension-matched only: streamCell branches on AMREX_SPACEDIM.
+// Dimension-matched only: streamPop branches on AMREX_SPACEDIM.
 #if (AMREX_SPACEDIM == 2)
-template amrex::Real streamCell<D2Q9>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
+template amrex::Real streamPop<D2Q5>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
+template amrex::Real streamPop<D2Q9>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
 #else
-template amrex::Real streamCell<D3Q15>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
-template amrex::Real streamCell<D3Q19>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
-template amrex::Real streamCell<D3Q27>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
+template amrex::Real streamPop<D3Q15>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
+template amrex::Real streamPop<D3Q19>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
+template amrex::Real streamPop<D3Q27>(amrex::Array4<const amrex::Real> const&, int, int, int, int);
 #endif
 
 #if (AMREX_SPACEDIM == 2)
+template void streamArr<D2Q5>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 template void streamArr<D2Q9>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
 #else
 template void streamArr<D3Q15>(const amrex::Box&, amrex::Array4<const amrex::Real> const&, amrex::Array4<amrex::Real> const&);
@@ -67,6 +69,7 @@ template void streamArr<D3Q27>(const amrex::Box&, amrex::Array4<const amrex::Rea
 #endif
 
 #if (AMREX_SPACEDIM == 2)
+template void streamMF<D2Q5>(const amrex::MultiFab&, amrex::MultiFab&, const amrex::Geometry&);
 template void streamMF<D2Q9>(const amrex::MultiFab&, amrex::MultiFab&, const amrex::Geometry&);
 #else
 template void streamMF<D3Q15>(const amrex::MultiFab&, amrex::MultiFab&, const amrex::Geometry&);

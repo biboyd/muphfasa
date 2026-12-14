@@ -4,11 +4,11 @@
 // are the most expensive to compile.
 
 #include "CollisionKernels.H"
-#include "LatticeDescriptor.H"
 
 namespace muphfasa {
 
 #if (AMREX_SPACEDIM == 2)
+MUPHFASA_INST_COLLIDE(D2Q5, MRT)
 MUPHFASA_INST_COLLIDE(D2Q9, MRT)
 #else
 MUPHFASA_INST_COLLIDE(D3Q15, MRT)

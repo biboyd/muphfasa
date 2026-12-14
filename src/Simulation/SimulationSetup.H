@@ -10,6 +10,7 @@
 #include "IO/InSitu.H"
 #include "IO/JobInfo.H"
 #include "LBM/BoundaryConditions.H"
+#include "Geometry/GeometryHandler.H"
 #include "LBM/Collision.H"
 #include "LBM/CollisionParams.H"
 
@@ -26,10 +27,9 @@
 namespace muphfasa {
 
 class InputParser;
-class GeometryHandler;
 class UnitConverter;
 
-// LatticeTag fixes the velocity set (D2Q9, D3Q15, D3Q19, or D3Q27), and
+// LatticeTag fixes the velocity set (D2Q5, D2Q9, D3Q15, D3Q19, or D3Q27), and
 // CollisionModel fixes the collision operator (BGK, TRT, MRT), both at
 // compile time -- this is what lets the LBM kernels use compile-time-known
 // component counts and constexpr lattice data on the GPU. The *runtime*
@@ -54,6 +54,9 @@ public:
 
     // update density and velocity inbetween steps 
     void updateMacroscopic(int step, bool phys = true) override;
+    // Convert cached rho/vel from lattice to physical units in place
+    // (no streaming / recompute from populations).
+    void convertMacroToPhysical() override;
     // Write plotfile and/or checkpoint when the output intervals are hit.
     void writeOutput(int step) override;
 
@@ -68,6 +71,11 @@ public:
     const CollisionRates& collisionRates() const noexcept override { return m_rates; }
     const UnitConverter& units() const noexcept override { return *m_units; }
     const amrex::Geometry& geom() const noexcept override { return m_geom; }
+    bool hasEB() const noexcept override { return m_geom_handler->hasEB(); }
+#ifdef AMREX_USE_EB
+    const amrex::EBFArrayBoxFactory& EBFactory() const noexcept override { return m_geom_handler->EBFactory(); }
+    const amrex::MultiCutFab& qval() const noexcept override { return m_geom_handler->qval(); }
+#endif
 
 private:
     // ── Input and unit conversion ─────────────────────────────────────────
@@ -87,7 +95,7 @@ private:
     bool m_has_forcing = false;
 
     // ── AMReX grid objects ────────────────────────────────────────────────
-    std::unique_ptr<GeometryHandler> m_geom_handler;
+    std::unique_ptr<GeometryHandler<LatticeTag>> m_geom_handler;
     amrex::Geometry                  m_geom;
     amrex::BoxArray                  m_ba;
     amrex::DistributionMapping       m_dm;
@@ -123,12 +131,19 @@ private:
 
     // ── Private helpers ───────────────────────────────────────────────────
     void setInitialConditions();
+    // init.strategy = relax: hands the equilibrium seed to relaxFixedVelocity
+    // (LBM/Initialization.H) with the initData() velocity as target, then refreshes
+    // m_rho / m_vel (lattice units). Called from setInitialConditions(), fresh starts
+    // only. Never touches m_time, m_start_step or m_macro_update_step.
+    void relaxInitialConditions();
+    // m_rho / m_vel (lattice units, ghost cells filled) from the current m_fin; streams
+    // into m_fout as scratch. Shared by updateMacroscopic() and relaxInitialConditions().
+    void computeLatticeMacroscopic();
     void restartFromCheckpoint(const std::string& dir_name);
     jobinfo::RunInfo jobInfo(const std::string& kind, int step, amrex::Real io_time) const;
     void fillGhostCells();
     void fillMacroGhostCells();
     void buildBCManager();
-    void reportStageTiming(int step) const;
 };
 
 } // namespace muphfasa

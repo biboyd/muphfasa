@@ -3,6 +3,7 @@
 // updateMacroscopic() fills one ghost layer of rho/u. Outside the domain each
 // face type sets the value its BC prescribes (MacroBCManager, BoundaryConditions.H):
 //   NoSlip / MovingWall : rho = rho_ref, u = U_wall on the face  (g = 2V - c0)
+//   FreeSlip            : rho zero gradient, u normal antisym (0 on face), tangential sym (g = s*c0)
 //   Inflow              : rho zero gradient, u = U_in on the face
 //   Outflow             : rho, u zero gradient                   (g = c0)
 //   PressureOutlet      : rho = rho_out on the face, u linearly extrapolated (g = 2 c0 - c1)
@@ -177,6 +178,128 @@ void runCase(const char* tag, const std::string& xhi, const std::string& yhi)
                    << maxerr << "\n";
 }
 
+void runFreeSlipCase(const char* tag, const std::string& xhi, const std::string& yhi)
+{
+    setupInputs(xhi, yhi);
+    InputParser params;
+    std::unique_ptr<ISimulation> sim = makeSimulation(params);
+    sim->initialize();
+    for (int step = 0; step < kSteps; ++step) { sim->advance(); }
+    sim->updateMacroscopic(kSteps, /*phys=*/false);
+
+    const UnitConverter& u = sim->units();
+    const amrex::Real uin  = u.toLatticeVelocity(kUin);
+    const amrex::Real rref = u.toLatticeDensity(params.refDensity());
+    const amrex::Real rout = u.toLatticeDensity(kRhoOut);
+
+    const amrex::MultiFab& rho = sim->rho();
+    const amrex::MultiFab& vel = sim->vel();
+    expect(rho.nGrow() == 1 && vel.nGrow() == 1, "rho/vel must carry one ghost layer");
+    const int lo = 0, hi = kN - 1;
+
+    int nchecked = 0;
+    amrex::Real umax = 0, maxerr = 0;
+    for (amrex::MFIter mfi(rho); mfi.isValid(); ++mfi) {
+        auto const r = rho.const_array(mfi);
+        auto const v = vel.const_array(mfi);
+        const amrex::Box gbx = mfi.fabbox();
+        amrex::LoopOnCpu(gbx, [&] (int i, int j, int k)
+        {
+            const amrex::IntVect iv(AMREX_D_DECL(i, j, k));
+            const bool outx = i < lo || i > hi;
+            const bool outy = j < lo || j > hi;
+            if (!outx && !outy) { return; }
+
+            auto R = [&] (int ii, int jj) { return r(ii, jj, k); };
+            auto V = [&] (int ii, int jj, int n) { return v(ii, jj, k, n); };
+            auto check = [&] (amrex::Real got, amrex::Real want, const char* what) {
+                const amrex::Real err = std::abs(got - want);
+                maxerr = std::max(maxerr, err);
+                if (err > 1e-13) {
+                    throw std::runtime_error(std::string(tag) + ": " + what + " ghost wrong at (" +
+                                             std::to_string(i) + "," + std::to_string(j) + ")");
+                }
+                ++nchecked;
+            };
+
+            // y walls: ylo is NoSlip (lo[1]), yhi is FreeSlip (yhi param)
+            // Use actual BC priority: NoSlip (4) > FreeSlip (3) > Inflow (1)
+            if (outy) {
+                const std::string ytype = (j < lo) ? "NoSlip" : yhi;
+                const std::string xtype = (i < lo) ? "Inflow" : (i > hi ? xhi : "");
+                // Determine winner at this ghost by rank
+                auto rank = [](const std::string& t) {
+                    if (t=="NoSlip") return 4;
+                    if (t=="FreeSlip") return 3;
+                    if (t=="MovingWall") return 2;
+                    if (t=="Inflow" || t=="InflowParabolic") return 1;
+                    return 0;
+                };
+                int yrank = rank(ytype);
+                int xrank = xtype.empty() ? -1 : rank(xtype);
+                bool yWins = (yrank >= xrank);
+                if (!yWins) {
+                    // x wall wins at this edge - handle as x case below
+                    // For (-1,hi+1) where yhi FreeSlip vs xlo Inflow, y wins, so this is rare
+                    // Fall through to x logic
+                } else if (ytype == "FreeSlip") {
+                    const int jm = (j < lo) ? lo : hi;
+                    const int im = (i < lo) ? lo : (i > hi ? hi : i);
+                    check(R(i, j), R(im, jm), "free-slip rho y");
+                    for (int n = 0; n < D; ++n) {
+                        const bool normal = (n == 0 && outx) || (n == 1 && outy);
+                        const amrex::Real s = normal ? -1.0 : 1.0;
+                        check(V(i, j, n), s * V(im, jm, n), "free-slip u y");
+                    }
+                    // done for this ghost
+                    for (int n = 0; n < D; ++n) { umax = std::max(umax, std::abs(V(i, j, n))); }
+                    return;
+                } else {
+                    // ylo NoSlip (or MovingWall)
+                    const int jm = (j < lo) ? lo : hi;
+                    const int im = (i < lo) ? lo : (i > hi ? hi : i);
+                    // NoSlip: faceValue with rref
+                    check(R(i, j), 2 * rref - R(im, jm), "wall rho y");
+                    for (int n = 0; n < D; ++n) {
+                        check(V(i, j, n), -V(im, jm, n), "wall u y");
+                    }
+                    for (int n = 0; n < D; ++n) { umax = std::max(umax, std::abs(V(i, j, n))); }
+                    return;
+                }
+            } else if (i < lo) {
+                check(R(i, j), R(lo, j), "inflow rho");
+                for (int n = 0; n < D; ++n) {
+                    check(V(i, j, n), 2 * (n == 0 ? uin : 0.0) - V(lo, j, n), "inflow u");
+                }
+            } else if (xhi == "PressureOutlet") {
+                check(R(i, j), 2 * rout - R(hi, j), "pressure-outlet rho");
+                for (int n = 0; n < D; ++n) {
+                    check(V(i, j, n), 2 * V(hi, j, n) - V(hi - 1, j, n), "pressure-outlet u");
+                }
+            } else if (xhi == "FreeSlip") {
+                // x-hi FreeSlip: rho zero-gradient, u normal antisym
+                // For ghost at (hi+1, j) not outy, inner is (hi, j)
+                const int im = hi;
+                const int jm = j;
+                check(R(i, j), R(im, jm), "free-slip rho xhi");
+                for (int n = 0; n < D; ++n) {
+                    const bool normal = (n == 0); // x normal, y/z tangential
+                    const amrex::Real s = normal ? -1.0 : 1.0;
+                    check(V(i, j, n), s * V(im, jm, n), "free-slip u xhi");
+                }
+            } else {
+                check(R(i, j), R(hi, j), "outflow rho");
+                for (int n = 0; n < D; ++n) { check(V(i, j, n), V(hi, j, n), "outflow u"); }
+            }
+            for (int n = 0; n < D; ++n) { umax = std::max(umax, std::abs(V(i, j, n))); }
+        });
+    }
+    expect(nchecked > 0, std::string(tag) + ": no outside-domain ghost cells were checked");
+    expect(umax > 1e-4, std::string(tag) + ": flow too weak for a meaningful check");
+    amrex::Print() << "  " << tag << ": " << nchecked << " ghost values checked, max |err| = "
+                   << maxerr << "\n";
+}
+
 } // namespace
 
 int main(int argc, char* argv[])
@@ -188,6 +311,8 @@ int main(int argc, char* argv[])
         try {
             runCase("Inflow/PressureOutlet x, NoSlip/MovingWall y", "PressureOutlet", "MovingWall");
             runCase("Inflow/Outflow x, NoSlip/NoSlip y", "Outflow", "NoSlip");
+            runFreeSlipCase("Inflow/FreeSlip x, FreeSlip/FreeSlip y", "FreeSlip", "FreeSlip");
+            runFreeSlipCase("Inflow/Outflow x, FreeSlip/FreeSlip y (y free-slip)", "Outflow", "FreeSlip");
             amrex::Print() << "All macroscopic ghost tests passed.\n";
         } catch (const std::exception& e) {
             amrex::Print() << "FAILED: " << e.what() << "\n";

@@ -14,9 +14,11 @@
 #include "IO/JobInfo.H"
 #include "IO/Plotfile.H"
 #include "Geometry/GeometryHandler.H"
+#include "LBM/BCTypes/EmbeddedBoundary.H"
 #include "LBM/BoundaryConditions.H"
 #include "LBM/Collision.H"
 #include "LBM/Equilibrium.H"
+#include "LBM/Initialization.H"
 #include "LBM/LatticeDescriptor.H"
 #include "LBM/Macroscopic.H"
 #include "LBM/Streaming.H"
@@ -44,10 +46,9 @@ SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& pa
       m_insitu(params)
 {
 
-    // Set phys/lattice units. lbm.u_lat / lbm.tau (both optional) let the
-    // user pin the lattice spacing directly; UnitConverter checks they're
-    // mutually consistent (and with the other physical scales) if both are
-    // given, and falls back to its own default u_lat if neither is.
+    // Set phys/lattice units. lbm.u_lat / lbm.tau / lbm.mach (all optional) let
+    // the user pin the lattice spacing directly; UnitConverter aborts if more
+    // than one is given, and falls back to its own default u_lat=0.1 if none is.
     m_units = std::make_unique<UnitConverter>(params.refLength(),
                                               params.refVelocity(),
                                               params.refDensity(),
@@ -58,7 +59,8 @@ SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& pa
                                               params.reynoldsNumber(),
                                               params.physViscosity(),
                                               params.latticeVelocity(),
-                                              params.relaxationTime());
+                                              params.relaxationTime(),
+                                              params.machNumber());
 
     // Collision model: omega+ = 1/tau sets the viscosity for every model; TRT
     // and MRT add omega- (lbm.magic_param / lbm.omega_minus) and MRT its
@@ -88,18 +90,20 @@ SimulationImpl<LatticeTag, CollisionModel>::SimulationImpl(const InputParser& pa
     }
 
     // Setup Geometry of Problem
-    m_geom_handler = std::make_unique<GeometryHandler>(params);
+    m_geom_handler = std::make_unique<GeometryHandler<LatticeTag>>(params);
+    m_geom_handler->buildBoxArray(params.maxGridSize());
+
+    // init EB
     if (params.useEB()) {
 #ifdef AMREX_USE_EB
-        m_geom_handler->initEB(params.geometryType());
-#else
-        amrex::Abort(
-            "inputs: geometry.use_eb=1 but muphfasa was built without EB "
-            "support; rebuild with USE_EB=TRUE (GNUMake) or "
-            "-Dmuphfasa_ENABLE_EB=ON (CMake)");
+    m_geom_handler->initEB();
+#else 
+    amrex::Abort(
+        "inputs: geometry.use_eb=1 but muphfasa was built without EB "
+        "support; rebuild with USE_EB=TRUE (GNUMake) or "
+        "-Dmuphfasa_ENABLE_EB=ON (CMake)");
 #endif
     }
-    m_geom_handler->buildBoxArray(params.maxGridSize());
 
     m_geom = m_geom_handler->geometry();
     m_ba   = m_geom_handler->boxArray();
@@ -125,6 +129,11 @@ void SimulationImpl<LatticeTag, CollisionModel>::initialize()
     if (restart.empty()) {
         setInitialConditions();
     } else {
+        // the checkpoint already holds an evolved state: nothing to relax
+        if (parseInitStrategy(m_params.initStrategy()) != InitStrategy::Equilibrium) {
+            amrex::Print() << "init.strategy = " << m_params.initStrategy()
+                           << " is ignored on restart (amr.restart is set).\n";
+        }
         restartFromCheckpoint(restart);
     }
     fillGhostCells();
@@ -166,6 +175,13 @@ void SimulationImpl<LatticeTag, CollisionModel>::restartFromCheckpoint(const std
     // that step is complete: resume with the next one.
     m_time = chk_time;
     m_start_step = chk_step + 1;
+
+#ifdef AMREX_USE_EB
+    // as in setInitialConditions: the fused kernel never writes solid cells
+    if (m_geom_handler->hasEB()) {
+        amrex::MultiFab::Copy(m_fout, m_fin, 0, 0, m_fin.nComp(), 0);
+    }
+#endif
 }
 
 template <typename LatticeTag, typename CollisionModel>
@@ -173,11 +189,22 @@ void SimulationImpl<LatticeTag, CollisionModel>::advance()
 {
     BL_PROFILE("SimulationImpl::advance()");
 
-    // fused stream then collide
+    // fused stream then collide. The body-force model is a compile-time policy
+    // (NoForce / GuoForce, Collision.H), chosen once here per step.
+    auto pullCollide = [&](auto const& force) {
+#ifdef AMREX_USE_EB
+        if (m_geom_handler->hasEB()) {
+            // solid cells are skipped
+            pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_geom_handler->EBFactory(), m_coll, force);
+            return;
+        }
+#endif
+        pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_coll, force);
+    };
     if (m_has_forcing) {
-        pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_coll, m_force_lat);
+        pullCollide(GuoForce{m_force_lat});
     } else {
-        pullCollideFusedMF<LatticeTag, CollisionModel>(m_fin, m_fout, m_coll);
+        pullCollide(NoForce{});
     }
 
     // swap pointers
@@ -196,20 +223,10 @@ void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step, boo
     // only compute macro variables if they haven't been filled for
     // this timestep
     if (step > m_macro_update_step) {
-        // compute macroscopic NOTE: need to stream fstar_in first.
-        // This is kind of wasted computation
-        streamMF<LatticeTag>(m_fin, m_fout, m_geom);
-
-        if (!m_has_forcing) {
-            computeMacroscopic<LatticeTag>(m_fout, m_rho, m_vel);
-        }
-        else {
-            computeMacroscopic<LatticeTag>(m_fout, m_rho, m_vel, m_force_lat);
-        }
-        fillMacroGhostCells();
+        computeLatticeMacroscopic();
 
         // convert to physical units (ghost cells included)
-        if (phys) {m_units->toPhysical(m_rho, m_vel);}
+        if (phys) { convertMacroToPhysical(); }
 
         m_macro_update_step = step;
     }
@@ -219,6 +236,35 @@ void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step, boo
     }
 #endif
 
+}
+
+template <typename LatticeTag, typename CollisionModel>
+void SimulationImpl<LatticeTag, CollisionModel>::convertMacroToPhysical()
+{
+    m_units->toPhysical(m_rho, m_vel);
+}
+
+template <typename LatticeTag, typename CollisionModel>
+void SimulationImpl<LatticeTag, CollisionModel>::computeLatticeMacroscopic()
+{
+    // the stored state is post-collision, so stream first (m_fout is scratch here).
+    // This is kind of wasted computation
+    streamMF<LatticeTag>(m_fin, m_fout, m_geom);
+
+    if (!m_has_forcing) {
+        computeMacroscopic<LatticeTag>(m_fout, m_rho, m_vel);
+    }
+    else {
+        computeMacroscopic<LatticeTag>(m_fout, m_rho, m_vel, m_force_lat);
+    }
+#ifdef AMREX_USE_EB
+    // embedded solid nodes carry no physical state: rho = u = 0 there
+    if (m_geom_handler->hasEB()) {
+        m_geom_handler->zeroSolid(m_rho);
+        m_geom_handler->zeroSolid(m_vel);
+    }
+#endif
+    fillMacroGhostCells();
 }
 
 template <typename LatticeTag, typename CollisionModel>
@@ -240,11 +286,27 @@ void SimulationImpl<LatticeTag, CollisionModel>::writeOutput(int step)
         if (plot_due) {
             const std::string fname = plotfileName(m_params.plotfilePrefix(), step);
             const amrex::Real t0 = amrex::second();
-            writeMacroPlotfile(fname, m_rho, m_vel, m_geom, t_phys, step);
+#ifdef AMREX_USE_EB
+            if (m_geom_handler->hasEB()) {
+                writeMacroPlotfile(fname, m_rho, m_vel, m_geom, t_phys, step,
+                                   m_geom_handler->EBFactory());
+            } else
+#endif
+            {
+                writeMacroPlotfile(fname, m_rho, m_vel, m_geom, t_phys, step);
+            }
             jobinfo::write(fname, jobInfo("Plotfile", step, amrex::second() - t0));
         }
         if (insitu_due) {
-            m_insitu.execute(m_rho, m_vel, m_geom, t_phys, step);
+#ifdef AMREX_USE_EB
+            if (m_geom_handler->hasEB()) {
+                m_insitu.execute(m_rho, m_vel, m_geom, t_phys, step,
+                                 m_geom_handler->EBFactory());
+            } else
+#endif
+            {
+                m_insitu.execute(m_rho, m_vel, m_geom, t_phys, step);
+            }
         }
     }
 
@@ -307,6 +369,67 @@ void SimulationImpl<LatticeTag, CollisionModel>::setInitialConditions()
 
     }
 
+#ifdef AMREX_USE_EB
+    // The fused kernel never writes solid cells, so give both buffers the same
+    // finite initial state there. (updateMacroscopic streams over every cell,
+    // so solid-cell populations are not preserved; fluid nodes never read
+    // them except through the links fillEB rewrites every step.)
+    if (m_geom_handler->hasEB()) {
+        amrex::MultiFab::Copy(m_fout, m_fin, 0, 0, m_fin.nComp(), 0);
+    }
+#endif
+
+    // Strategy-specific refinement of the equilibrium seed. No `default:`, so
+    // -Wswitch flags a new InitStrategy that is not handled here.
+    switch (parseInitStrategy(m_params.initStrategy())) {
+        case InitStrategy::Equilibrium:
+            break;   // the seed is the initial state
+        case InitStrategy::FixedVelocityRelax:
+            relaxInitialConditions();
+            break;
+    }
+}
+
+template <typename LatticeTag, typename CollisionModel>
+void SimulationImpl<LatticeTag, CollisionModel>::relaxInitialConditions()
+{
+    BL_PROFILE("SimulationImpl::relaxInitialConditions()");
+
+    RelaxControl ctl;
+    ctl.max_iter       = m_params.initMaxIter();
+    ctl.tol            = m_params.initTol();
+    ctl.check_interval = m_params.initCheckInterval();
+    ctl.final_reset    = m_params.initFinalReset();
+    ctl.run_on_max     = m_params.initRunOnMax();
+    const auto bc_names = m_params.bcNames();
+    ctl.density_mode   = meanDensityMode({bc_names.begin(), bc_names.end()});
+
+    // Target velocity (lattice units). Snapshot it here, after the forced seeding in
+    // setInitialConditions() restored m_vel = u0.
+    amrex::MultiFab u_target(m_ba, m_dm, AMREX_SPACEDIM, 0);
+    amrex::MultiFab::Copy(u_target, m_vel, 0, 0, AMREX_SPACEDIM, 0);
+
+    // The loop, convergence test and reset pass live in relaxFixedVelocity (LBM/Initialization.H).
+    // It swaps m_fin / m_fout by value, so fillGhostCells() always acts on the current state.
+    // The body-force model is a compile-time policy, picked once here like in advance().
+    auto relax = [&](auto const& force) {
+        relaxFixedVelocity<LatticeTag, CollisionModel>(m_fin, m_fout, u_target, *m_geom_handler,
+                                                       m_coll, force, ctl, [this] { fillGhostCells(); });
+    };
+    if (m_has_forcing) { relax(GuoForce{m_force_lat}); }
+    else               { relax(NoForce{}); }
+
+    // Macroscopic fields of the relaxed state, left in lattice units. updateMacroscopic() is
+    // deliberately not used: its per-step cache and in-place conversion to SI would make
+    // writeOutput(0) skip the real update.
+    computeLatticeMacroscopic();
+
+#ifdef AMREX_USE_EB
+    // the fused kernels never write solid cells: both buffers must hold the same finite state there
+    if (m_geom_handler->hasEB()) {
+        amrex::MultiFab::Copy(m_fout, m_fin, 0, 0, m_fin.nComp(), 0);
+    }
+#endif
 }
 
 template <typename LatticeTag, typename CollisionModel>
@@ -319,6 +442,13 @@ void SimulationImpl<LatticeTag, CollisionModel>::fillGhostCells()
 
     // fill physical bounds via LatBCManager<LatticeTag> (see buildBCManager())
     (*m_phys_bc)(m_fin, 0, m_fin.nComp(), m_fin.nGrowVect(), m_time, 0);
+
+    // embedded boundary last, so it has priority over the physical BCs on
+    // ghost cells that are EB-solid; it writes only solid cells and reads
+    // fluid cells (including BC-filled ghosts).
+#ifdef AMREX_USE_EB
+    if (m_geom_handler->hasEB()) { fillEB<LatticeTag>(m_fin, m_geom_handler->EBFactory(), m_geom_handler->qval()); }
+#endif
 
     // sync for profiling
     amrex::Gpu::streamSynchronize();
@@ -378,7 +508,8 @@ void SimulationImpl<LatticeTag, CollisionModel>::buildBCManager()
             amrex::Real rho = rhoWall;
             amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> U{AMREX_D_DECL(0.,0.,0.)};
             if (type == lbmBCtype::MovingWall)     { U = Uwall[face]; }
-            if (type == lbmBCtype::Inflow)         { U = Uin[face]; }
+            if (type == lbmBCtype::Inflow ||
+                type == lbmBCtype::InflowParabolic) { U = Uin[face]; }   // InflowParabolic: peak velocity
             if (type == lbmBCtype::PressureOutlet) { rho = m_units->toLatticeDensity(faceRho[face]); }
 
             for (BCManager* m : managers) {
@@ -402,12 +533,15 @@ void SimulationImpl<LatticeTag, CollisionModel>::buildBCManager()
 }
 
 // ── Explicit instantiations ─────────────────────────────────────────────────
-// Dimension-matched only: a 2D build only ever has D2Q9; a 3D build offers a
-// runtime choice among D3Q15/D3Q19/D3Q27 (see SimulationFactory.cpp), each
-// with every collision model (BGK, TRT, MRT; Collision.H).
+// Dimension-matched only: a 2D build offers a runtime choice between D2Q5/D2Q9; a 3D
+// build offers a runtime choice among D3Q15/D3Q19/D3Q27 (see SimulationFactory.cpp),
+// each with every collision model (BGK, TRT, MRT; Collision.H).
 #if (AMREX_SPACEDIM == 2)
+template class SimulationImpl<D2Q5, BGK>;
 template class SimulationImpl<D2Q9, BGK>;
+template class SimulationImpl<D2Q5, TRT>;
 template class SimulationImpl<D2Q9, TRT>;
+template class SimulationImpl<D2Q5, MRT>;
 template class SimulationImpl<D2Q9, MRT>;
 #else
 template class SimulationImpl<D3Q15, BGK>;

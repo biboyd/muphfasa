@@ -1,0 +1,15 @@
+# Regression test: the plane Poiseuille channel of `inputs` (2-D, periodic in x, NoSlip
+# walls, body force along x), started with the iterative initialization
+# (init.strategy = relax, see the README section "Initial conditions and iterative
+# initialization") instead of the one-shot equilibrium start. Everything else, including
+# the test.* limits main.cpp checks at the end, comes from `inputs`, so the run must reach
+# the same steady state and pass the same checks.
+#
+# The target is the default quiescent initData() (rho = 1, u = 0), so the relaxation is
+# short (it converges in ~30 pseudo-steps); the point is that forcing + walls go through the
+# relax path and the results stay consistent. Measured: final profile error 5.08e-4 of U_max,
+# as for `inputs`.
+
+FILE = inputs
+
+init.strategy = relax

@@ -80,9 +80,11 @@ set(MUPHFASA_SOURCES
     src/LBM/Streaming.cpp
     src/LBM/Collision.cpp
     src/LBM/CollisionMRT.cpp
+    src/LBM/Initialization.cpp
     src/LBM/BoundaryConditions.cpp
     src/LBM/Units.cpp
     src/Geometry/GeometryHandler.cpp
+    src/Geometry/EBFunc.cpp
     src/IO/InputParser.cpp
     src/IO/Checkpoint.cpp
     src/IO/Plotfile.cpp

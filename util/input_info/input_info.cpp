@@ -6,7 +6,7 @@
 // conditions, estimated step count / end time, and output counts.
 //
 // Unlike the solver, out-of-range tau / u_lat only produce warnings here, with
-// a suggested fix (adjust lbm.u_lat / lbm.tau, or refine the grid, and by how
+// a suggested fix (adjust lbm.u_lat / lbm.tau / lbm.mach, or refine the grid, and by how
 // much). Nothing is run or allocated.
 //
 // Usage:  muphfasa_inputinfo <inputs file> [key=value ...]
@@ -116,6 +116,7 @@ LatticeInfo infoOf() { return {true, L::Q, L::nGhost, L::cs2}; }
 LatticeInfo lookupLattice(const std::string& name)
 {
 #if (AMREX_SPACEDIM == 2)
+    if (name == "D2Q5")  { return infoOf<muphfasa::D2Q5>(); }
     if (name == "D2Q9")  { return infoOf<muphfasa::D2Q9>(); }
 #else
     if (name == "D3Q15") { return infoOf<muphfasa::D3Q15>(); }
@@ -156,7 +157,7 @@ struct LatticeCheck {
     const muphfasa::UnitConverter& units;
     Real cs2;
     Real bc_ratio;        // max boundary speed / U_ref (0 if none)
-    std::string pinned;   // "lbm.tau" | "lbm.u_lat" | "default"
+    std::string pinned;   // "lbm.tau" | "lbm.u_lat" | "lbm.mach" | "default"
     std::vector<int> ncells;
     int dim;
     Real n_adv;           // steps the run is estimated to take
@@ -188,7 +189,7 @@ void checkLatticeParams(const LatticeCheck& c, std::vector<Advisory>& out)
     if (u_nonpos) {
         out.push_back({true,
             fmt("u_lat = %.4g is not positive, so dt is not positive.", u),
-            {"This happens when lbm.tau <= 0.5 (negative viscosity) or lbm.u_lat <= 0."}});
+            {"This happens when lbm.tau <= 0.5 (negative viscosity) or lbm.u_lat / lbm.mach <= 0."}});
     }
     if (tau_low || tau_high) {
         Advisory a{true,
@@ -230,11 +231,14 @@ void checkLatticeParams(const LatticeCheck& c, std::vector<Advisory>& out)
             Nref, Re, u_lo, u_hi, Real(0.5) + s * u_lo, Real(0.5) + s * u_hi));
         const std::string by_u = fmt("lbm.u_lat = %.4g   (-> tau = %.4g, Ma = %.3g)",
                                      u_rec, tau_rec, u_rec / std::sqrt(c.cs2));
+        const std::string by_ma = fmt("lbm.mach = %.4g   (-> u_lat = %.4g, tau = %.4g)",
+                                      u_rec / std::sqrt(c.cs2), u_rec, tau_rec);
         const std::string by_tau = fmt("lbm.tau = %.4g   (-> u_lat = %.4g, Ma = %.3g)",
                                        tau_rec, u_rec, u_rec / std::sqrt(c.cs2));
-        fix.detail.push_back(std::string("Set  ") + (c.pinned == "lbm.tau" ? by_tau : by_u));
+        fix.detail.push_back(std::string("Set  ") + (c.pinned == "lbm.tau"  ? by_tau
+                                                    : c.pinned == "lbm.mach" ? by_ma : by_u));
         fix.detail.push_back(std::string("or   ") + (c.pinned == "lbm.tau" ? by_u : by_tau) +
-                             "   [specify only one of lbm.tau / lbm.u_lat]");
+                             "   [specify only one of lbm.tau / lbm.u_lat / lbm.mach]");
         if (u > Real(0)) {
             fix.detail.push_back(fmt(
                 "Cost: dt changes by x%.3g, i.e. x%.3g steps for the same physical time "
@@ -275,7 +279,7 @@ void checkLatticeParams(const LatticeCheck& c, std::vector<Advisory>& out)
         describe("Minimum    ", f_min, u_cap);
         describe("Recommended", f_rec, u_pref);
         fix.detail.push_back("Refine all directions together (the lattice must stay square). "
-                             "Then pin lbm.u_lat or lbm.tau as shown.");
+                             "Then pin lbm.u_lat, lbm.mach or lbm.tau as shown.");
     }
     out.push_back(fix);
 }
@@ -321,6 +325,9 @@ int run(const std::string& input_file)
         if (pl.contains("tau") && pl.contains("u_lat")) {
             errors.push_back("both lbm.tau and lbm.u_lat are set (give only one)");
         }
+        if (pl.contains("mach") && (pl.contains("tau") || pl.contains("u_lat"))) {
+            errors.push_back("lbm.mach is set together with lbm.tau or lbm.u_lat (give only one of the three)");
+        }
     }
     if (!errors.empty()) { return reportErrors(input_file, errors); }
 
@@ -357,6 +364,12 @@ int run(const std::string& input_file)
             }
         }
     }
+    {
+        const std::string strat = params.initStrategy();
+        if (strat != "equilibrium" && strat != "relax") {
+            errors.push_back(fmt("init.strategy = \"%s\": expected \"equilibrium\" or \"relax\"", strat.c_str()));
+        }
+    }
     if (!errors.empty()) { return reportErrors(input_file, errors); }
 
     // ---- read everything the solver reads ----
@@ -369,18 +382,26 @@ int run(const std::string& input_file)
     const std::string collision = params.collisionModel();
     const auto tauIn = params.relaxationTime();
     const auto uIn = params.latticeVelocity();
+    const auto machIn = params.machNumber();
     const auto ReIn = params.reynoldsNumber();
     const auto nuIn = params.physViscosity();
     const Real Lref = params.refLength();
     const Real Uref = params.refVelocity();
     const Real rhoRef = params.refDensity();
-    const std::string geomType = params.geometryType();
     const bool useEB = params.useEB();
     const auto bcNames = params.bcNames();
     const auto Uwall = params.Uwall();
     const auto Uin = params.Uinflow();
     const auto faceRho = params.faceDensity();
     const auto accel = params.forcingAccel();
+    const std::string initStrategy = params.initStrategy();
+    // the numeric init.* keys are only read (and validated) by the solver when it relaxes
+    const bool init_relax = (initStrategy == "relax");
+    const int initMaxIter = init_relax ? params.initMaxIter() : 0;
+    const Real initTol = init_relax ? params.initTol() : Real(0);
+    const int initCheckInt = init_relax ? params.initCheckInterval() : 0;
+    const bool initFinalReset = init_relax ? params.initFinalReset() : false;
+    const bool initRunOnMax = init_relax ? params.initRunOnMax() : false;
     const int plotInt = params.plotInterval();
     const int chkInt = params.checkpointInterval();
     const int insituInt = params.insituInterval();
@@ -419,12 +440,12 @@ int run(const std::string& input_file)
     if (!lat.valid) {
         adv.push_back({true, fmt("lbm.lattice_type = \"%s\" is not available in this %d-D build; the solver aborts.",
                                  latticeName.c_str(), D),
-                       {D == 2 ? "A 2-D build only supports D2Q9."
+                       {D == 2 ? "A 2-D build supports D2Q5 | D2Q9."
                                : "A 3-D build supports D3Q15 | D3Q19 | D3Q27.",
                         "Report below assumes cs^2 = 1/3 and skips lattice-dependent estimates."}});
     }
 
-    UnitConverter units(Lref, Uref, rhoRef, ncells, lo, hi, lat.cs2, ReIn, nuIn, uIn, tauIn,
+    UnitConverter units(Lref, Uref, rhoRef, ncells, lo, hi, lat.cs2, ReIn, nuIn, uIn, tauIn, machIn,
                         /*inspect_only=*/true);
 
     const Real dx = units.dx();
@@ -432,7 +453,7 @@ int run(const std::string& input_file)
     const Real tau = units.relaxationTime();
     const Real u = units.latticeVelocity();
     const bool dt_ok = dt > Real(0) && std::isfinite(dt);
-    const std::string pinned = tauIn ? "lbm.tau" : (uIn ? "lbm.u_lat" : "default");
+    const std::string pinned = tauIn ? "lbm.tau" : (machIn ? "lbm.mach" : (uIn ? "lbm.u_lat" : "default"));
 
     // ---- collision model: the solver's own rate resolver (CollisionParams.H) ----
     RateReport crep;
@@ -446,7 +467,8 @@ int run(const std::string& input_file)
 
     // ---- boundary-condition scan ----
     static const char* axis[] = {"x", "y", "z"};
-    static const char* known[] = {"NoSlip", "MovingWall", "Inflow", "Outflow", "PressureOutlet", "Periodic"};
+    static const char* known[] = {"NoSlip", "MovingWall", "Inflow", "InflowParabolic", "Outflow",
+                                  "PressureOutlet", "Periodic"};
     Real bc_speed_max = 0;
     bool has_outflow = false;
     std::vector<std::string> bc_rows;
@@ -458,16 +480,18 @@ int run(const std::string& input_file)
             std::string detail;
             if (std::find(std::begin(known), std::end(known), name) == std::end(known)) {
                 adv.push_back({true, fmt("bc face %s: unknown type \"%s\"; the solver aborts.", face.c_str(), name.c_str()),
-                               {"Expected NoSlip | MovingWall | Inflow | Outflow | PressureOutlet | Periodic."}});
+                               {"Expected NoSlip | MovingWall | Inflow | InflowParabolic | Outflow | PressureOutlet | Periodic."}});
             }
             Real speed = 0;
-            const auto& vel = (name == "Inflow") ? Uin[idx] : Uwall[idx];
+            const bool inflow = (name == "Inflow" || name == "InflowParabolic");
+            const auto& vel = inflow ? Uin[idx] : Uwall[idx];
             for (int k = 0; k < D; ++k) { speed += vel[k] * vel[k]; }
             speed = std::sqrt(speed);
-            if (name == "MovingWall" || name == "Inflow") {
+            if (name == "MovingWall" || inflow) {
                 amrex::GpuArray<Real, D> vl{};
                 for (int k = 0; k < D; ++k) { vl[k] = units.toLatticeVelocity(vel[k]); }
-                detail = fmt("U = %s m/s  ->  lattice %s", joinArr(vel, "%.6g").c_str(), joinArr(vl, "%.5g").c_str());
+                detail = fmt("U%s = %s m/s  ->  lattice %s", name == "InflowParabolic" ? " (peak)" : "",
+                             joinArr(vel, "%.6g").c_str(), joinArr(vl, "%.5g").c_str());
                 bc_speed_max = std::max(bc_speed_max, speed);
             } else if (name == "PressureOutlet") {
                 detail = fmt("rho = %.6g kg/m^3  ->  lattice %.6g", faceRho[idx], units.toLatticeDensity(faceRho[idx]));
@@ -482,7 +506,7 @@ int run(const std::string& input_file)
                 adv.push_back({false, fmt("bc.%s%s_Uwall is set but face %s is \"%s\"; the value is ignored.",
                                           b ? "hi" : "lo", axis[d], face.c_str(), name.c_str()), {}});
             }
-            if (name != "Inflow" && nonzero(Uin[idx])) {
+            if (!inflow && nonzero(Uin[idx])) {
                 adv.push_back({false, fmt("bc.%s%s_Uin is set but face %s is \"%s\"; the value is ignored.",
                                           b ? "hi" : "lo", axis[d], face.c_str(), name.c_str()), {}});
             }
@@ -501,6 +525,15 @@ int run(const std::string& input_file)
     if (has_forcing && has_outflow) {
         adv.push_back({true, "forcing.accel is set together with a zero-gradient Outflow face.",
                        {"Outflow has no density anchor and drifts under body force with NoSlip walls; use PressureOutlet."}});
+    }
+    if (init_relax && has_forcing) {
+        bool all_periodic = true;
+        for (const auto& n : bcNames) { if (n != "Periodic") { all_periodic = false; } }
+        if (all_periodic) {
+            adv.push_back({false, "init.strategy = relax with forcing.accel in an all-periodic domain.",
+                           {"There is no momentum sink, so the relaxed fixed point reports u_target + F/(omega rho), omega the momentum rate (BGK omega, TRT/MRT omega-).",
+                            "init.final_reset = 1 (default) pins the reported velocity to the target; with 0 it stays shifted."}});
+        }
     }
     const Real bc_ratio = bc_speed_max / Uref;
 
@@ -525,6 +558,10 @@ int run(const std::string& input_file)
     // helpers (IO/Checkpoint.cpp), so a mismatch reported here is one the solver
     // would abort on. The data files (<dir>/f_H, f_D_*) are not read.
     const std::string restartDir = params.restartFile();
+    if (init_relax && !restartDir.empty()) {
+        adv.push_back({false, "init.strategy = relax is set together with amr.restart.",
+                       {"Relaxation only runs on a fresh start; a restart loads the checkpoint as is and ignores init.*."}});
+    }
     bool restart_found = false;
     std::int64_t first_step = 0;
     double restart_time = 0.0;
@@ -585,7 +622,8 @@ int run(const std::string& input_file)
     row("lattice", lat.valid ? fmt("%s  (Q = %d, cs^2 = %.6g)", latticeName.c_str(), lat.Q, lat.cs2)
                              : fmt("%s  (not available in this build)", latticeName.c_str()));
     row("collision", collision);
-    row("geometry", fmt("%s  (EB %s)", geomType.c_str(), useEB ? "on" : "off"));
+    row("embedded bdry", useEB ? fmt("on  (body from EBFunc, eb.wall_model = %s)", params.ebWallModel().c_str())
+                               : std::string("off"));
     {
         std::string dom;
         for (int i = 0; i < D; ++i) { dom += fmt("%s[%.6g, %.6g]", i ? " x " : "", lo[i], hi[i]); }
@@ -609,7 +647,7 @@ int run(const std::string& input_file)
 
     section("Lattice units (UnitConverter)");
     row("dt pinned by", pinned == "default"
-            ? fmt("default u_lat = %.3g (neither lbm.u_lat nor lbm.tau set)", lim::u_lat_default) : pinned);
+            ? fmt("default u_lat = %.3g (none of lbm.u_lat, lbm.tau, lbm.mach set)", lim::u_lat_default) : pinned);
     row("C_x  (dx)", fmt("%.6g m", dx));
     row("C_t  (dt)", fmt("%.6g s", dt));
     row("L_ref", fmt("%.6g cells", units.toLatticeLength(units.refLength())));
@@ -642,6 +680,18 @@ int run(const std::string& input_file)
         row("forcing.accel", fmt("%s m/s^2  ->  lattice %s", joinArr(accel, "%.6g").c_str(), joinArr(al, "%.5g").c_str()));
     } else {
         row("forcing.accel", "none");
+    }
+
+    section("Initialization");
+    row("init.strategy", initStrategy);
+    if (init_relax) {
+        row("init.tol", fmt("%.6g  (change of rho and u between checks, lattice units)", initTol));
+        row("init.max_iter", fmt("%d  (check every %d pseudo-steps)", initMaxIter, initCheckInt));
+        row("init.final_reset", initFinalReset ? "1  (pin the reported velocity to the target after the loop)" : "0");
+        row("init.run_on_max", initRunOnMax ? "1  (warn and continue if max_iter is reached)"
+                                            : "0  (abort if max_iter is reached before tol is met)");
+    } else {
+        row("relaxation", "off (f = feq(rho, u) in one shot)");
     }
 
     section("Boundary conditions");
@@ -778,8 +828,11 @@ int run(const std::string& input_file)
     // ---- ignored keys ----
     std::vector<std::string> unused;
     for (const auto& k : amrex::ParmParse::getUnusedInputs()) {
-        // amrex.* is AMReX's own; test.* is read by the regression-test executables
-        if (k.rfind("amrex.", 0) != 0 && k.rfind("test.", 0) != 0) { unused.push_back(k); }
+        // amrex.* is AMReX's own; test.* is read by the regression-test executables;
+        // eb.* may be read by the problem's own EBFunc.cpp (body geometry)
+        if (k.rfind("amrex.", 0) != 0 && k.rfind("test.", 0) != 0 && k.rfind("eb.", 0) != 0) {
+            unused.push_back(k);
+        }
     }
     if (!unused.empty()) {
         adv.push_back({false, "Input keys the solver never reads (typo, or not implemented?):", unused});

@@ -12,7 +12,9 @@
 // relaxation rate. Even rows relaxed at omega+ and odd rows at omega- make
 // MRT identical to TRT, and all rows at omega make it BGK.
 //
-// Bases (P2(a) = 3a^2 - 2, c^2 = cx^2 + cy^2 + cz^2):
+// Bases (P2(a) = 3a^2 - 2, c^2 = cx^2 + cy^2 + cz^2), for the lattices of the
+// build dimension (LatticeDescriptor.H defines only those):
+//   D2Q5  : rho, j, e and one shear row (no cx*cy moment on D2Q5)
 //   D2Q9  : Lallemand & Luo, PRE 61, 6546 (2000)
 //   D3Q15 : d'Humieres et al., Phil. Trans. R. Soc. A 360, 437 (2002)
 //   D3Q19 : d'Humieres et al. (2002)
@@ -55,6 +57,39 @@ constexpr bool isOddClass(MomentClass c) noexcept
 template <typename LatticeTag>
 struct MRTBasis;
 
+#if (AMREX_SPACEDIM == 2)
+// ── D2Q5 ──────────────────────────────────────────────────────────────────
+//  k : 0    1   2   3       4
+//      rho  jx  jy  e       pxx
+//      1    cx  cy  5c2-4   cx2-cy2
+// D2Q5 has no cx*cy moment, so only one shear row (see LatticeDescriptor.H:
+// the lattice is meant for advection-diffusion, not the Navier-Stokes stress).
+template <>
+struct MRTBasis<D2Q5>
+{
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr int poly(int k, int x, int y, int /*z*/) noexcept {
+        const int c2 = x * x + y * y;
+        switch (k) {
+            case 0: return 1;
+            case 1: return x;
+            case 2: return y;
+            case 3: return 5 * c2 - 4;
+            case 4: return x * x - y * y;
+            default: return 0;
+        }
+    }
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr MomentClass kind(int k) noexcept {
+        constexpr MomentClass d[5] = {
+            MomentClass::Conserved, MomentClass::Conserved, MomentClass::Conserved,
+            MomentClass::Bulk, MomentClass::Shear
+        };
+        return d[k];
+    }
+};
+
 // ── D2Q9 ──────────────────────────────────────────────────────────────────
 //  k : 0    1      2                   3   4            5   6            7        8
 //      rho  e      eps                 jx  qx           jy  qy           pxx      pxy
@@ -91,6 +126,7 @@ struct MRTBasis<D2Q9>
     }
 };
 
+#else
 // ── D3Q15 ─────────────────────────────────────────────────────────────────
 //  0 rho: 1            1 e: c2-2          2 eps: (15c4-55c2+32)/2
 //  3,5,7 j: cx,cy,cz   4,6,8 q: (5c2-13)c/2
@@ -259,6 +295,8 @@ struct MRTBasis<D3Q27>
     }
 };
 
+#endif // AMREX_SPACEDIM
+
 // ── Matrix access (generic over the lattice) ──────────────────────────────
 namespace mrt {
 
@@ -344,17 +382,23 @@ constexpr bool basisIsValid() noexcept
             if (!(is_rho || is_jx || is_jy || is_jz)) { return false; }
         }
     }
+    // D2Q5 lacks the cx*cy moment, so it has a single shear row.
+    const int n_shear = (L::Q == 5) ? 1 : L::D * (L::D + 1) / 2 - 1;
     return classCount<L>(MomentClass::Conserved) == 1 + L::D &&
            classCount<L>(MomentClass::Bulk) == 1 &&
-           classCount<L>(MomentClass::Shear) == L::D * (L::D + 1) / 2 - 1;
+           classCount<L>(MomentClass::Shear) == n_shear;
 }
 
 } // namespace mrt
 
+#if (AMREX_SPACEDIM == 2)
+static_assert(mrt::basisIsValid<D2Q5>(),  "MRTBasis<D2Q5> is not a valid orthogonal basis");
 static_assert(mrt::basisIsValid<D2Q9>(),  "MRTBasis<D2Q9> is not a valid orthogonal basis");
+#else
 static_assert(mrt::basisIsValid<D3Q15>(), "MRTBasis<D3Q15> is not a valid orthogonal basis");
 static_assert(mrt::basisIsValid<D3Q19>(), "MRTBasis<D3Q19> is not a valid orthogonal basis");
 static_assert(mrt::basisIsValid<D3Q27>(), "MRTBasis<D3Q27> is not a valid orthogonal basis");
+#endif
 
 } // namespace muphfasa
 

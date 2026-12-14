@@ -29,7 +29,7 @@ struct OutflowKernel
                        const amrex::Box& domain) noexcept
     {
         for (int n = 0; n < LatticeTag::Q; ++n) {
-            amrex::IntVect c = amrex::IntVect{AMREX_D_DECL(LatticeTag::cx(n), LatticeTag::cy(n), LatticeTag::cz(n))};
+            const amrex::IntVect c = LatticeTag::c(n);
             const amrex::IntVect src = iv + c;
             if (domain.contains(src) && f.contains(src)) {
                 f(iv, n) = f(src, n);

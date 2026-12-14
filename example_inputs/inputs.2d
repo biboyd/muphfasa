@@ -10,9 +10,11 @@ sim.max_step       = 10000
 sim.stop_time      = -1.0        # negative means run to max_step
 
 # ── LBM ────────────────────────────────────────────────────────────────────
-lbm.lattice_type   = D2Q9
+lbm.lattice_type   = D2Q9        # D2Q5 | D2Q9
 lbm.tau            = 0.65        # relaxation time, sets nu = cs2 (tau - 1/2)  (tau > 0.5)
-#lbm.u_lat = 0.1         # lattice velocity (tau and u_lat cannot both be set)
+#lbm.u_lat = 0.1         # lattice velocity
+#lbm.mach  = 0.17        # lattice Mach number, u_lat = mach * cs
+# Set at most one of lbm.tau, lbm.u_lat, lbm.mach: each fixes dt, the others are derived.
 #lbm.collision_model = BGK      # BGK | TRT | MRT
 #lbm.magic_param     = 0.25     # TRT/MRT: (tau+ - 1/2)(tau- - 1/2); 0.1875 = exact bounce-back walls
 #lbm.omega_minus     = 1.0      # TRT/MRT: set omega- directly instead of lbm.magic_param
@@ -34,8 +36,8 @@ geometry.use_eb     = 0
 # ── Boundary conditions ────────────────────────────────────────────────────
 bc.lo_type = Periodic  NoSlip
 bc.hi_type = Periodic  NoSlip
-# Face types: NoSlip | MovingWall | Inflow | Outflow | PressureOutlet | Periodic.
-# Inflow takes bc.<face>_Uin; PressureOutlet (fixed-density outlet) takes an
+# Face types: NoSlip | MovingWall | Inflow | InflowParabolic | Outflow | PressureOutlet | Periodic.
+# Inflow takes bc.<face>_Uin (InflowParabolic: the peak of a parabolic face profile); PressureOutlet (fixed-density outlet) takes an
 # optional bc.<face>_rho [kg/m^3] (default units.ref_density), e.g.
 #   bc.lo_type = Inflow NoSlip      bc.lox_Uin = 0.4 0.0
 #   bc.hi_type = PressureOutlet NoSlip   bc.hix_rho = 1.0
@@ -45,6 +47,18 @@ bc.hi_type = Periodic  NoSlip
 # (or set to all zeros) for no forcing; force-free runs pay no extra cost.
 # E.g. Poiseuille flow: periodic in x, NoSlip walls in y, force along x.
 # forcing.accel     = 0.125 0.0
+
+# ── Initialization (optional) ──────────────────────────────────────────────
+# By default f = feq(rho, u) from initData(). init.strategy = relax instead takes
+# pseudo-timesteps (BCs, EB and body force included) with the velocity held at the
+# initData() target, so density and the non-equilibrium part become consistent with
+# it (Mei et al. 2006). No physical time passes; ignored on amr.restart.
+# init.strategy       = relax     # equilibrium (default) | relax
+# init.tol            = 1e-10     # stop when the change of rho and u between checks < tol (lattice units)
+# init.max_iter       = 10000     # pseudo-step cap
+# init.check_interval = 10        # pseudo-steps between checks
+# init.final_reset    = 1         # pin the reported velocity to the target afterwards
+# init.run_on_max     = 0         # 0: abort if max_iter is hit before tol; 1: warn and continue
 
 # ── Output ─────────────────────────────────────────────────────────────────
 amr.plot_int        = 500

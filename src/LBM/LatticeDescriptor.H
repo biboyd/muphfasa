@@ -1,20 +1,97 @@
 // LatticeDescriptor.H — Compile-time descriptors for LBM velocity sets.
-// Provides D2Q9, D3Q15, D3Q19, and D3Q27 lattices: discrete velocities,
+// Provides D2Q5, D2Q9, D3Q15, D3Q19, and D3Q27 lattices: discrete velocities,
 // quadrature weights, opposite-direction indices, and the lattice sound speed.
 // All data is accessible from both host and GPU device code via indexed
 // accessors:  LatticeTag::cx(q),  LatticeTag::weights(q),  etc.
+// LatticeTag::c(q) returns the whole velocity c_q as an amrex::IntVect, for
+// index arithmetic (e.g. iv + LatticeTag::c(q) = the node that streams into iv).
 
 #ifndef MUPHFASA_LATTICE_DESCRIPTOR_H
 #define MUPHFASA_LATTICE_DESCRIPTOR_H
 
 #include <AMReX_GpuQualifiers.H>
+#include <AMReX_IntVect.H>
 #include <AMReX_REAL.H>
 
 namespace muphfasa {
 
 // ── Primary template (specialisations below) ───────────────────────────────
 template <int NDIM, int NQ>
-struct LatticeDescriptor;
+struct LatticeDescriptor
+{
+    static_assert(NDIM == AMREX_SPACEDIM,
+                  "Lattice dimension mismatch: D2Q5/D2Q9 require DIM=2; D3Q15/D3Q19/D3Q27 require DIM=3");
+    static_assert(NDIM != AMREX_SPACEDIM,
+                  "No LatticeDescriptor specialization for this D,Q in this build");
+};
+
+// ── IntVect velocity accessor (CRTP helper) ────────────────────────────────
+// Explicit specialisations below do not inherit from the primary template, so
+// c() is provided by this base instead of being repeated in every lattice.
+template <typename Derived>
+struct LatticeCVelocity
+{
+    // c(q): velocity c_q as an IntVect (AMREX_SPACEDIM components), so that
+    // `iv + c(q)` / `iv - c(q)` is the neighbour a population streams from/to.
+    // AMREX_D_DECL selects the components for the enforced lattice dimension.
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static amrex::IntVect c(int q) noexcept
+    {
+        return amrex::IntVect{AMREX_D_DECL(Derived::cx(q), Derived::cy(q), Derived::cz(q))};
+    }
+};
+
+#if (AMREX_SPACEDIM == 2)
+
+// ── D2Q5 ──────────────────────────────────────────────────────────────────
+// Rest + 4 axis-aligned velocities, no diagonals. Its 4th-order moment
+// sum_q w_q c_x^2 c_y^2 is 0 (not cs^4) and the shear flux sum_q c_x c_y f_q
+// vanishes identically, so it does not recover the Navier-Stokes stress (a moving
+// wall drives no tangential flow). Intended for advection-diffusion-type work
+// (scalar transport), not for the momentum field.
+//   q:  0   1   2   3   4
+// (cx): 0   1   0  -1   0
+// (cy): 0   0   1   0  -1
+template <>
+struct LatticeDescriptor<2, 5>
+    : LatticeCVelocity<LatticeDescriptor<2, 5>>
+{
+    static constexpr const char* name = "D2Q5";
+    static constexpr int D = 2;
+    static constexpr int Q = 5;
+    static constexpr amrex::Real cs2    = amrex::Real(1.0) / amrex::Real(3.0);
+    static constexpr amrex::Real cs2inv = amrex::Real(3.0);
+    static constexpr int nGhost = 1;
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr int cx(int q) noexcept {
+        constexpr int d[5] = { 0, 1, 0, -1, 0 };
+        return d[q];
+    }
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr int cy(int q) noexcept {
+        constexpr int d[5] = { 0, 0, 1, 0, -1 };
+        return d[q];
+    }
+
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr amrex::Real weights(int q) noexcept {
+        constexpr amrex::Real d[5] = {
+            amrex::Real(1.0/3.0),
+            amrex::Real(1.0/6.0),  amrex::Real(1.0/6.0),
+            amrex::Real(1.0/6.0),  amrex::Real(1.0/6.0),
+        };
+        return d[q];
+    }
+
+    // opposite[q]: index r such that c_r = -c_q  (used in bounce-back BCs)
+    AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
+    static constexpr int opposite(int q) noexcept {
+        constexpr int d[5] = { 0, 3, 4, 1, 2 };
+        return d[q];
+    }
+};
 
 // ── D2Q9 ──────────────────────────────────────────────────────────────────
 //   q:  0   1   2   3   4   5   6   7   8
@@ -22,6 +99,7 @@ struct LatticeDescriptor;
 // (cy): 0   0   1   0  -1   1   1  -1  -1
 template <>
 struct LatticeDescriptor<2, 9>
+    : LatticeCVelocity<LatticeDescriptor<2, 9>>
 {
     static constexpr const char* name = "D2Q9";
     static constexpr int D = 2;
@@ -62,6 +140,8 @@ struct LatticeDescriptor<2, 9>
     }
 };
 
+#else
+
 // ── D3Q15 ─────────────────────────────────────────────────────────────────
 // Krueger Table 3.4 — D3Q15 velocity set in explicit form
 //   q:  0   1   2   3   4   5   6   7   8   9  10  11  12  13  14
@@ -72,6 +152,7 @@ struct LatticeDescriptor<2, 9>
 //  Weights: w0=2/9, w1-6=1/9, w7-14=1/72
 template <>
 struct LatticeDescriptor<3, 15>
+    : LatticeCVelocity<LatticeDescriptor<3, 15>>
 {
     static constexpr const char* name = "D3Q15";
     static constexpr int D = 3;
@@ -131,6 +212,7 @@ struct LatticeDescriptor<3, 15>
 //  Weights: w0=1/3, w1-6=1/18, w7-18=1/36
 template <>
 struct LatticeDescriptor<3, 19>
+    : LatticeCVelocity<LatticeDescriptor<3, 19>>
 {
     static constexpr const char* name = "D3Q19";
     static constexpr int D = 3;
@@ -192,6 +274,7 @@ struct LatticeDescriptor<3, 19>
 //  Weights: w0=8/27, w1-6=2/27, w7-18=1/54, w19-26=1/216
 template <>
 struct LatticeDescriptor<3, 27>
+    : LatticeCVelocity<LatticeDescriptor<3, 27>>
 {
     static constexpr const char* name = "D3Q27";
     static constexpr int D = 3;
@@ -266,11 +349,17 @@ struct LatticeDescriptor<3, 27>
     }
 };
 
+#endif
+
 // ── Convenience aliases ────────────────────────────────────────────────────
+#if (AMREX_SPACEDIM == 2)
+using D2Q5  = LatticeDescriptor<2,  5>;
 using D2Q9  = LatticeDescriptor<2,  9>;
+#else
 using D3Q15 = LatticeDescriptor<3, 15>;
 using D3Q19 = LatticeDescriptor<3, 19>;
 using D3Q27 = LatticeDescriptor<3, 27>;
+#endif
 
 } // namespace muphfasa
 

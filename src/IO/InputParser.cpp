@@ -163,6 +163,14 @@ CollisionInputs InputParser::collisionInputs() const
     return in;
 }
 
+std::optional<amrex::Real> InputParser::machNumber() const
+{
+    amrex::ParmParse pp("lbm");
+    amrex::Real val{};
+    if (pp.query("mach", val)) { return val; }
+    return std::nullopt;
+}
+
 std::optional<amrex::Real> InputParser::reynoldsNumber() const
 {
     amrex::ParmParse pp("units");
@@ -223,20 +231,20 @@ std::vector<amrex::Real> InputParser::geometryProbHi() const
     return prob_hi;
 }
 
-std::string InputParser::geometryType() const
-{
-    amrex::ParmParse pp("geometry");
-    std::string val = "box";
-    pp.query("type", val);
-    return val;
-}
-
 bool InputParser::useEB() const
 {
     amrex::ParmParse pp("geometry");
     int val = 0;
     pp.query("use_eb", val);
     return val != 0;
+}
+
+std::string InputParser::ebWallModel() const
+{
+    amrex::ParmParse pp("eb");
+    std::string val = "bouzidi";
+    pp.query("wall_model", val);
+    return val;
 }
 
 std::array<std::string, 2 * AMREX_SPACEDIM> InputParser::bcNames() const
@@ -261,6 +269,12 @@ std::array<std::string, 2 * AMREX_SPACEDIM> InputParser::bcNames() const
     for (int dir = 0; dir < AMREX_SPACEDIM; ++dir) {
         names[2 * dir]     = lo[dir];
         names[2 * dir + 1] = hi[dir];
+
+        // check periodic bounds match
+        if (lo[dir] == "Periodic" || hi[dir] == "Periodic"){
+            AMREX_ALWAYS_ASSERT_WITH_MESSAGE(lo[dir] == hi[dir],
+                "Periodic boundary types need to match at the lo and hi side");
+        }
     }
     return names;
 }
@@ -306,6 +320,59 @@ amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> InputParser::forcingAccel() const
         "InputParser: forcing.accel must list exactly AMREX_SPACEDIM components");
     for (int d = 0; d < AMREX_SPACEDIM; ++d) { accel[d] = vals[d]; }
     return accel;
+}
+
+std::string InputParser::initStrategy() const
+{
+    amrex::ParmParse pp("init");
+    std::string val = "equilibrium";
+    pp.query("strategy", val);
+    return val;
+}
+
+int InputParser::initMaxIter() const
+{
+    amrex::ParmParse pp("init");
+    int val = 10000;
+    pp.query("max_iter", val);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(val >= 1, "InputParser: init.max_iter must be >= 1");
+    return val;
+}
+
+amrex::Real InputParser::initTol() const
+{
+    amrex::ParmParse pp("init");
+    amrex::Real val = amrex::Real(1.0e-10);
+    pp.query("tol", val);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(val > amrex::Real(0.0), "InputParser: init.tol must be positive");
+    return val;
+}
+
+int InputParser::initCheckInterval() const
+{
+    amrex::ParmParse pp("init");
+    int val = 10;
+    pp.query("check_interval", val);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(val >= 1, "InputParser: init.check_interval must be >= 1");
+    return val;
+}
+
+bool InputParser::initFinalReset() const
+{
+    amrex::ParmParse pp("init");
+    int val = 1;
+    pp.query("final_reset", val);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(val == 0 || val == 1, "InputParser: init.final_reset must be 0 or 1");
+    return val == 1;
+}
+
+bool InputParser::initRunOnMax() const
+{
+    amrex::ParmParse pp("init");
+    int val = 0;
+    pp.query("run_on_max", val);
+    AMREX_ALWAYS_ASSERT_WITH_MESSAGE(val == 0 || val == 1, "InputParser: init.run_on_max must be 0 or 1");
+    return val == 1;
 }
 
 int InputParser::plotInterval() const

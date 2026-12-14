@@ -132,4 +132,68 @@ void InSitu::execute(const amrex::MultiFab& rho,
 #endif
 }
 
+#ifdef AMREX_USE_EB
+void InSitu::execute(const amrex::MultiFab&             rho,
+                     const amrex::MultiFab&             vel,
+                     const amrex::Geometry&             geom,
+                     amrex::Real                        t_phys,
+                     int                                step,
+                     const amrex::EBFArrayBoxFactory&   eb_factory)
+{
+#ifdef AMREX_USE_ASCENT
+    BL_PROFILE("InSitu::execute(EB)");
+
+    if (!m_impl->memory_checked) {
+        m_impl->memory_checked = true;
+        if (!rho.arena()->isHostAccessible()) {
+            amrex::Print() << "InSitu: WARNING: field data lives in device-only memory. Ascent has to be\n"
+                              "        able to read it; if it fails or renders garbage, run with\n"
+                              "        amrex.the_arena_is_managed=1.\n";
+        }
+    }
+
+    if (!m_impl->opened) {
+        conduit::Node opts;
+#ifdef AMREX_USE_MPI
+        opts["mpi_comm"] = MPI_Comm_c2f(amrex::ParallelDescriptor::Communicator());
+#endif
+        opts["exceptions"]   = "forward";
+        opts["actions_file"] = m_actions_file;
+        if (!m_backend.empty()) { opts["runtime/viskores/backend"] = m_backend; }
+        try {
+            m_impl->ascent.open(opts);
+        } catch (const conduit::Error& e) {
+            amrex::Abort(std::string("InSitu: Ascent open failed: ") + e.message());
+        }
+        m_impl->opened = true;
+    }
+
+    // Pack density, velocity, and volfrac. There is no EB-specific
+    // SingleLevelToBlueprint, so volfrac is just another field — Ascent
+    // actions threshold on it (volfrac > 0.5) to hide solid/cut cells.
+    const amrex::IntVect ng = rho.nGrowVect();
+    amrex::MultiFab mf(rho.boxArray(), rho.DistributionMap(), AMREX_SPACEDIM + 2, ng);
+    amrex::MultiFab::Copy(mf, rho, 0, 0, 1, ng);
+    amrex::MultiFab::Copy(mf, vel, 0, 1, AMREX_SPACEDIM, ng);
+    amrex::MultiFab::Copy(mf, eb_factory.getVolFrac(), 0, AMREX_SPACEDIM + 1, 1, ng);
+
+    amrex::Vector<std::string> names = {"density", AMREX_D_DECL("vx", "vy", "vz"), "volfrac"};
+
+    try {
+        conduit::Node mesh;
+        amrex::SingleLevelToBlueprint(mf, names, geom, t_phys, step, mesh);
+        m_impl->ascent.publish(mesh);
+
+        conduit::Node actions;
+        m_impl->ascent.execute(actions);
+    } catch (const conduit::Error& e) {
+        amrex::Abort(std::string("InSitu: Ascent failed at step ") + std::to_string(step) + ": " + e.message());
+    }
+#else
+    amrex::ignore_unused(rho, vel, geom, t_phys, step, eb_factory);
+    amrex::Abort("InSitu::execute called but muphfasa was built without Ascent");
+#endif
+}
+#endif // AMREX_USE_EB
+
 } // namespace muphfasa
