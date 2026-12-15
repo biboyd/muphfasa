@@ -23,16 +23,9 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 amrex::Real streamPop(amrex::Array4<const amrex::Real> const& f_in_arr,
                        int i, int j, int k, int n) noexcept
 {
-#if (AMREX_SPACEDIM == 2)
-    const int i_old = i - LatticeTag::cx(n);
-    const int j_old = j - LatticeTag::cy(n);
-    return f_in_arr(i_old, j_old, k, n);
-#else
-    const int i_old = i - LatticeTag::cx(n);
-    const int j_old = j - LatticeTag::cy(n);
-    const int k_old = k - LatticeTag::cz(n);
-    return f_in_arr(i_old, j_old, k_old, n);
-#endif
+    const amrex::IntVect iv{AMREX_D_DECL(i, j, k)};
+    const amrex::IntVect cn = LatticeTag::c(n);
+    return f_in_arr(iv - cn, n);
 }
 
 // All Q populations pulled into cell (i,j,k), f[n] = f_in(x - c_n, n), as per-cell
