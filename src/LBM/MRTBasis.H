@@ -391,15 +391,6 @@ constexpr bool basisIsValid() noexcept
 
 } // namespace mrt
 
-#if (AMREX_SPACEDIM == 2)
-static_assert(mrt::basisIsValid<D2Q5>(),  "MRTBasis<D2Q5> is not a valid orthogonal basis");
-static_assert(mrt::basisIsValid<D2Q9>(),  "MRTBasis<D2Q9> is not a valid orthogonal basis");
-#else
-static_assert(mrt::basisIsValid<D3Q15>(), "MRTBasis<D3Q15> is not a valid orthogonal basis");
-static_assert(mrt::basisIsValid<D3Q19>(), "MRTBasis<D3Q19> is not a valid orthogonal basis");
-static_assert(mrt::basisIsValid<D3Q27>(), "MRTBasis<D3Q27> is not a valid orthogonal basis");
-#endif
-
 } // namespace muphfasa
 
 #endif // MUPHFASA_MRT_BASIS_H

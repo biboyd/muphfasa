@@ -10,6 +10,7 @@
 #include <AMReX_Print.H>
 
 #include "LBM/LatticeDescriptor.H"
+#include "LBM/MRTBasis.H"
 
 #include <cmath>
 #include <set>
@@ -135,6 +136,14 @@ void testSoundSpeed()
 }
 
 template <typename LatticeTag>
+void testMRTBasis()
+{
+    if (!muphfasa::mrt::basisIsValid<LatticeTag>())
+        throw std::runtime_error(std::string("MRTBasis invalid for Q=") + std::to_string(LatticeTag::Q));
+    amrex::Print() << "  [PASS] MRTBasis orthogonal/parity/conserved  (Q=" << LatticeTag::Q << ")\n";
+}
+
+template <typename LatticeTag>
 void runAll(const char* name)
 {
     amrex::Print() << " Testing " << name << " (D=" << LatticeTag::D << " Q=" << LatticeTag::Q << ")\n";
@@ -145,6 +154,7 @@ void runAll(const char* name)
     testUniqueness<LatticeTag>();
     testIsotropy<LatticeTag>();
     testSoundSpeed<LatticeTag>();
+    testMRTBasis<LatticeTag>();
 }
 
 } // anonymous namespace
