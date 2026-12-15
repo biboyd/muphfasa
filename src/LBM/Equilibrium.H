@@ -11,6 +11,8 @@
 #include <AMReX_MultiFab.H>
 #include <AMReX_REAL.H>
 
+#include "LatticeDescriptor.H"
+
 namespace muphfasa {
 
 // ── single-cell kernel ─────────────────────────────────────────────────
@@ -21,55 +23,26 @@ amrex::Real computeEquilibriumCell(const amrex::Real rho,
                                    amrex::Array4<amrex::Real const> const& vel,
                                    int i, int j, int k, int n) noexcept;
 
-// GpuArray-based variants: same math, u passed as local scratch instead of
-// an Array4 lookup. Used by fused kernels with no vel MultiFab. Defined
-// inline here, not in Equilibrium.cpp, since always_inline needs the body
-// visible at every call site (e.g. from Collision.cpp).
-template <typename LatticeTag>
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-amrex::Real computeEquilibriumCell2D(const amrex::Real rho,
-                                     amrex::GpuArray<amrex::Real, 2> const& u,
-                                     int n) noexcept
-{
-    const amrex::Real u_sq = u[0] * u[0] + u[1] * u[1];
-    const amrex::Real cdotu = LatticeTag::cx(n) * u[0] + LatticeTag::cy(n) * u[1];
-
-    return LatticeTag::weights(n) * rho *
-           (amrex::Real(1.0) + LatticeTag::cs2inv * cdotu
-              + amrex::Real(0.5) * LatticeTag::cs2inv * LatticeTag::cs2inv * cdotu * cdotu
-              - amrex::Real(0.5) * LatticeTag::cs2inv * u_sq);
-}
-
-template <typename LatticeTag>
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-amrex::Real computeEquilibriumCell3D(const amrex::Real rho,
-                                     amrex::GpuArray<amrex::Real, 3> const& u,
-                                     int n) noexcept
-{
-    const amrex::Real u_sq = u[0] * u[0] + u[1] * u[1] + u[2] * u[2];
-    const amrex::Real cdotu = LatticeTag::cx(n) * u[0] + LatticeTag::cy(n) * u[1]
-                             + LatticeTag::cz(n) * u[2];
-
-    return LatticeTag::weights(n) * rho *
-           (amrex::Real(1.0) + LatticeTag::cs2inv * cdotu
-              + amrex::Real(0.5) * LatticeTag::cs2inv * LatticeTag::cs2inv * cdotu * cdotu
-              - amrex::Real(0.5) * LatticeTag::cs2inv * u_sq);
-}
-
-// Dimension-generic variant (u has AMREX_SPACEDIM components): computeEquilibriumCell2D
-// in a 2-D build, computeEquilibriumCell3D in a 3-D build. For kernels written once
-// for both dimensions (Collision.H collideCell, Initialization.cpp).
+// GpuArray-based variant: u passed as local scratch instead of an Array4
+// lookup. Used by fused kernels with no vel MultiFab. Defined inline here
+// since always_inline needs the body visible at every call site.
 template <typename LatticeTag>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 amrex::Real computeEquilibriumCell(const amrex::Real rho,
                                    amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& u,
                                    int n) noexcept
 {
-#if (AMREX_SPACEDIM == 2)
-    return computeEquilibriumCell2D<LatticeTag>(rho, u, n);
-#else
-    return computeEquilibriumCell3D<LatticeTag>(rho, u, n);
-#endif
+    amrex::Real u_sq = 0.;
+    amrex::Real cdotu = 0.;
+    const amrex::IntVect c = LatticeTag::c(n);
+    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+        u_sq += u[d] * u[d];
+        cdotu += c[d] * u[d];
+    }
+    return LatticeTag::weights(n) * rho *
+           (amrex::Real(1.0) + LatticeTag::cs2inv * cdotu
+              + amrex::Real(0.5) * LatticeTag::cs2inv * LatticeTag::cs2inv * cdotu * cdotu
+              - amrex::Real(0.5) * LatticeTag::cs2inv * u_sq);
 }
 
 // ── array-level kernel ─────────────────────────────────────────────────
@@ -79,7 +52,6 @@ void computeEquilibrium(const amrex::Box& box,
                                amrex::Array4<amrex::Real const> const& rho,
                                amrex::Array4<amrex::Real const> const& vel,
                                amrex::Array4<amrex::Real> const& feq_arr);
-
 
 // ── MultiFab-level helpers (host-side) ───────────────────────────────────
 // Fills feq_mf (Q components) over all valid cells using rho_mf and vel_mf.

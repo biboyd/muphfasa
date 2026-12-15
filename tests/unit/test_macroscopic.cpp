@@ -122,7 +122,7 @@ static void testSingleCellKnownF(const char* lattice_name, std::mt19937& rng)
     // Velocity: cell-wise GpuArray variant + array helper that writes to MultiFab.
 #if AMREX_SPACEDIM == 2
     {
-        auto u_cell = computeVelocityCell2D<LatticeTag>(f_const, rho_cell, 0,0,0);
+        auto u_cell = computeVelocityCell<LatticeTag>(f_const, rho_cell, 0,0,0);
         requireClose(u_cell[0], u_expected[0], kTol,
                      std::string(lattice_name) + " single-cell ux");
         requireClose(u_cell[1], u_expected[1], kTol,
@@ -135,7 +135,7 @@ static void testSingleCellKnownF(const char* lattice_name, std::mt19937& rng)
                  std::string(lattice_name) + " box uy");
 #else
     {
-        auto u_cell = computeVelocityCell3D<LatticeTag>(f_const, rho_cell, 0,0,0);
+        auto u_cell = computeVelocityCell<LatticeTag>(f_const, rho_cell, 0,0,0);
         requireClose(u_cell[0], u_expected[0], kTol,
                      std::string(lattice_name) + " single-cell ux");
         requireClose(u_cell[1], u_expected[1], kTol,

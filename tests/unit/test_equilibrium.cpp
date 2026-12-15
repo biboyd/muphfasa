@@ -70,7 +70,7 @@ static void checkMassAndMomentum(const char* lattice_name,
     // Compute all populations.
     std::vector<amrex::Real> feq(LatticeTag::Q);
     for (int q = 0; q < LatticeTag::Q; ++q) {
-        feq[q] = computeEquilibriumCell2D<LatticeTag>(rho, u, q);
+        feq[q] = computeEquilibriumCell<LatticeTag>(rho, u, q);
     }
 
     // Zeroth moment: sum fEq == rho
@@ -128,7 +128,7 @@ static void testRoundTripViaMacroscopic(const char* lattice_name,
 
     auto f_arr = f_fab.array();
     for (int q = 0; q < LatticeTag::Q; ++q) {
-        f_arr(0,0,0,q) = computeEquilibriumCell2D<LatticeTag>(rho, u, q);
+        f_arr(0,0,0,q) = computeEquilibriumCell<LatticeTag>(rho, u, q);
     }
 
     // Use the muphfasa macroscopic helpers to recompute moments.
@@ -137,7 +137,7 @@ static void testRoundTripViaMacroscopic(const char* lattice_name,
     requireClose(rho_rec, rho, kTol,
                  std::string(lattice_name) + " round-trip rho");
 
-    auto u_rec = computeVelocityCell2D<LatticeTag>(f_const, rho_rec, 0,0,0);
+    auto u_rec = computeVelocityCell<LatticeTag>(f_const, rho_rec, 0,0,0);
     requireClose(u_rec[0], u[0], kTol,
                  std::string(lattice_name) + " round-trip ux");
     requireClose(u_rec[1], u[1], kTol,
@@ -153,7 +153,7 @@ static void checkMassAndMomentum(const char* lattice_name,
 {
     std::vector<amrex::Real> feq(LatticeTag::Q);
     for (int q = 0; q < LatticeTag::Q; ++q) {
-        feq[q] = computeEquilibriumCell3D<LatticeTag>(rho, u, q);
+        feq[q] = computeEquilibriumCell<LatticeTag>(rho, u, q);
     }
 
     amrex::Real mass = 0.0;
@@ -206,7 +206,7 @@ static void testRoundTripViaMacroscopic(const char* lattice_name,
 
     auto f_arr = f_fab.array();
     for (int q = 0; q < LatticeTag::Q; ++q) {
-        f_arr(0,0,0,q) = computeEquilibriumCell3D<LatticeTag>(rho, u, q);
+        f_arr(0,0,0,q) = computeEquilibriumCell<LatticeTag>(rho, u, q);
     }
 
     auto f_const = f_fab.const_array();
@@ -214,7 +214,7 @@ static void testRoundTripViaMacroscopic(const char* lattice_name,
     requireClose(rho_rec, rho, kTol,
                  std::string(lattice_name) + " round-trip rho");
 
-    auto u_rec = computeVelocityCell3D<LatticeTag>(f_const, rho_rec, 0,0,0);
+    auto u_rec = computeVelocityCell<LatticeTag>(f_const, rho_rec, 0,0,0);
     requireClose(u_rec[0], u[0], kTol,
                  std::string(lattice_name) + " round-trip ux");
     requireClose(u_rec[1], u[1], kTol,
@@ -279,7 +279,7 @@ static void testMultiFabPath(const char* lattice_name)
 
                 // Check feq values match the inline kernel.
                 for (int q = 0; q < LatticeTag::Q; ++q) {
-                    const amrex::Real expected = computeEquilibriumCell2D<LatticeTag>(rho, u, q);
+                    const amrex::Real expected = computeEquilibriumCell<LatticeTag>(rho, u, q);
                     const amrex::Real got = feq_arr(i,j,0,q);
                     requireClose(got, expected, kTol,
                         std::string(lattice_name) + " MultiFab feq vs kernel");
@@ -357,7 +357,7 @@ static void testMultiFabPath(const char* lattice_name)
                     amrex::GpuArray<amrex::Real,3> u{
                         vel_arr(i,j,k,0), vel_arr(i,j,k,1), vel_arr(i,j,k,2)};
                     for (int q = 0; q < LatticeTag::Q; ++q) {
-                        const amrex::Real expected = computeEquilibriumCell3D<LatticeTag>(rho, u, q);
+                        const amrex::Real expected = computeEquilibriumCell<LatticeTag>(rho, u, q);
                         const amrex::Real got = feq_arr(i,j,k,q);
                         requireClose(got, expected, kTol,
                             std::string(lattice_name) + " MultiFab feq vs kernel");

@@ -63,11 +63,7 @@ std::vector<amrex::Real> collide(const amrex::GpuArray<amrex::Real, L::Q>& f_in,
 {
     const amrex::GpuArray<amrex::Real, L::Q>& f = f_in;
     const amrex::Real rho = computeDensityCell<L>(f);
-#if (AMREX_SPACEDIM == 2)
-    const Vec u = forced ? computeVelocityCell2D<L>(f, rho, F) : computeVelocityCell2D<L>(f, rho);
-#else
-    const Vec u = forced ? computeVelocityCell3D<L>(f, rho, F) : computeVelocityCell3D<L>(f, rho);
-#endif
+    const Vec u = forced ? computeVelocityCell<L>(f, rho, F) : computeVelocityCell<L>(f, rho);
     amrex::FArrayBox fab(amrex::Box(amrex::IntVect(0), amrex::IntVect(0)), L::Q, amrex::The_Cpu_Arena());
     auto out = fab.array();
     if (forced) { collideCell<L, CM>(0, 0, 0, f, rho, u, p, GuoForce{F}, out); }
@@ -156,11 +152,7 @@ void testLattice(std::mt19937& rng)
             // deviatoric second moment of the non-equilibrium part relaxes by (1 - omega+)
             if (!forced) {
                 const amrex::Real rho = computeDensityCell<L>(f);
-#if (AMREX_SPACEDIM == 2)
-                const Vec u = computeVelocityCell2D<L>(f, rho);
-#else
-                const Vec u = computeVelocityCell3D<L>(f, rho);
-#endif
+                const Vec u = computeVelocityCell<L>(f, rho);
                 for (const auto* post : {&trt, &mrt_rnd}) {
                     amrex::Real pin[3][3] = {}, pout[3][3] = {};
                     for (int q = 0; q < L::Q; ++q) {

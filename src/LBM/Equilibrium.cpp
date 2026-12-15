@@ -14,7 +14,7 @@ namespace muphfasa {
 
 // ── computeEquilibriumCell ────────────────────────────────────────────────
 // Reads u out of vel(i,j,k,*) and delegates to the dimension-generic variant
-// (computeEquilibriumCell2D/3D).
+// (computeEquilibriumCell/3D).
 template <typename LatticeTag>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
 amrex::Real computeEquilibriumCell(const amrex::Real rho,

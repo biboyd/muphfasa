@@ -41,30 +41,18 @@ namespace muphfasa {
 // since always_inline needs the body at every call site.
 template <typename LatticeTag>
 AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-amrex::Real guoForceTermCell2D(int n,
-                               amrex::GpuArray<amrex::Real, 2> const& u,
-                               amrex::GpuArray<amrex::Real, 2> const& F,
-                               amrex::Real omega) noexcept
+amrex::Real guoForceTermCell(int n,
+                             amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& u,
+                             amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& F,
+                             amrex::Real omega) noexcept
 {
-    const amrex::Real cdotF = LatticeTag::cx(n) * F[0] + LatticeTag::cy(n) * F[1];
-    const amrex::Real cdotu = LatticeTag::cx(n) * u[0] + LatticeTag::cy(n) * u[1];
-    const amrex::Real udotF = u[0] * F[0] + u[1] * F[1];
-    return (amrex::Real(1.0) - amrex::Real(0.5) * omega) * LatticeTag::weights(n) * LatticeTag::cs2inv *
-           (cdotF + LatticeTag::cs2inv * cdotu * cdotF - udotF);
-}
-
-template <typename LatticeTag>
-AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
-amrex::Real guoForceTermCell3D(int n,
-                               amrex::GpuArray<amrex::Real, 3> const& u,
-                               amrex::GpuArray<amrex::Real, 3> const& F,
-                               amrex::Real omega) noexcept
-{
-    const amrex::Real cdotF = LatticeTag::cx(n) * F[0] + LatticeTag::cy(n) * F[1]
-                            + LatticeTag::cz(n) * F[2];
-    const amrex::Real cdotu = LatticeTag::cx(n) * u[0] + LatticeTag::cy(n) * u[1]
-                            + LatticeTag::cz(n) * u[2];
-    const amrex::Real udotF = u[0] * F[0] + u[1] * F[1] + u[2] * F[2];
+    amrex::Real cdotF = 0., cdotu = 0., udotF = 0.;
+    const amrex::IntVect cn = LatticeTag::c(n);
+    for (int d = 0; d < AMREX_SPACEDIM; ++d) {
+        cdotF += cn[d] * F[d];
+        cdotu += cn[d] * u[d];
+        udotF += u[d] * F[d];
+    }
     return (amrex::Real(1.0) - amrex::Real(0.5) * omega) * LatticeTag::weights(n) * LatticeTag::cs2inv *
            (cdotF + LatticeTag::cs2inv * cdotu * cdotF - udotF);
 }
@@ -84,11 +72,7 @@ struct NoForce {
     amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>
     velocity(amrex::GpuArray<amrex::Real, LatticeTag::Q> const& f, amrex::Real rho) const noexcept
     {
-#if (AMREX_SPACEDIM == 2)
-        return computeVelocityCell2D<LatticeTag>(f, rho);
-#else
-        return computeVelocityCell3D<LatticeTag>(f, rho);
-#endif
+        return computeVelocityCell<LatticeTag>(f, rho);
     }
 
     template <typename LatticeTag>
@@ -111,23 +95,14 @@ struct GuoForce {
     amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>
     velocity(amrex::GpuArray<amrex::Real, LatticeTag::Q> const& f, amrex::Real rho) const noexcept
     {
-#if (AMREX_SPACEDIM == 2)
-        return computeVelocityCell2D<LatticeTag>(f, rho, F);
-#else
-        return computeVelocityCell3D<LatticeTag>(f, rho, F);
-#endif
+        return computeVelocityCell<LatticeTag>(f, rho, F);
     }
 
     template <typename LatticeTag>
     AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE
     amrex::Real term(int n, amrex::GpuArray<amrex::Real, AMREX_SPACEDIM> const& u, amrex::Real omega) const noexcept
     {
-#if (AMREX_SPACEDIM == 2)
-    return guoForceTermCell2D<LatticeTag>(n, u, F, omega);
-#else
-    return guoForceTermCell3D<LatticeTag>(n, u, F, omega);
-#endif
-
+        return guoForceTermCell<LatticeTag>(n, u, F, omega);
     }
 };
 

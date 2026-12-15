@@ -101,11 +101,7 @@ Real cComp(int n, int d)
 template <typename LT>
 Real feqCell(Real rho, Vec const& u, int n)
 {
-#if (AMREX_SPACEDIM == 2)
-    return computeEquilibriumCell2D<LT>(rho, u, n);
-#else
-    return computeEquilibriumCell3D<LT>(rho, u, n);
-#endif
+    return computeEquilibriumCell<LT>(rho, u, n);
 }
 
 // ════════════════════════════════════════════════════════════════════════════

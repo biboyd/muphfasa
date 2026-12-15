@@ -104,31 +104,19 @@ amrex::Real cComp(int n, int d)
 template <typename LatticeTag>
 amrex::Real feqCell(amrex::Real rho, Vec const& u, int n)
 {
-#if (AMREX_SPACEDIM == 2)
-    return computeEquilibriumCell2D<LatticeTag>(rho, u, n);
-#else
-    return computeEquilibriumCell3D<LatticeTag>(rho, u, n);
-#endif
+    return computeEquilibriumCell<LatticeTag>(rho, u, n);
 }
 
 template <typename LatticeTag>
 Vec velCell(amrex::Array4<const amrex::Real> const& f, amrex::Real rho)
 {
-#if (AMREX_SPACEDIM == 2)
-    return computeVelocityCell2D<LatticeTag>(f, rho, 0, 0, 0);
-#else
-    return computeVelocityCell3D<LatticeTag>(f, rho, 0, 0, 0);
-#endif
+    return computeVelocityCell<LatticeTag>(f, rho, 0, 0, 0);
 }
 
 template <typename LatticeTag>
 Vec velCell(amrex::Array4<const amrex::Real> const& f, amrex::Real rho, Vec const& F)
 {
-#if (AMREX_SPACEDIM == 2)
-    return computeVelocityCell2D<LatticeTag>(f, rho, 0, 0, 0, F);
-#else
-    return computeVelocityCell3D<LatticeTag>(f, rho, 0, 0, 0, F);
-#endif
+    return computeVelocityCell<LatticeTag>(f, rho, 0, 0, 0, F);
 }
 
 template <typename LatticeTag>
@@ -257,15 +245,11 @@ void testLattice(const char* name, std::mt19937& rng)
 }
 
 // ── 5. Fused pull/collide kernels with the NoForce / GuoForce policies ─────────
-// The Guo term straight from the 2D/3D cell function (not through GuoForce).
+// The Guo term straight from the cell function (not through GuoForce).
 template <typename LatticeTag>
 amrex::Real guoTermRef(int n, Vec const& u, Vec const& F, amrex::Real omega)
 {
-#if (AMREX_SPACEDIM == 2)
-    return guoForceTermCell2D<LatticeTag>(n, u, F, omega);
-#else
-    return guoForceTermCell3D<LatticeTag>(n, u, F, omega);
-#endif
+    return guoForceTermCell<LatticeTag>(n, u, F, omega);
 }
 
 // Reference for one cell: stream by hand, then collide with the Array4-based

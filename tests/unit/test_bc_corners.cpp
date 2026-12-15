@@ -1132,11 +1132,7 @@ static void testPressureOutletKernel()
     using Vec = amrex::GpuArray<amrex::Real, AMREX_SPACEDIM>;
 
     auto equilibrium = [](amrex::Real rho, const Vec& vel, int n) -> amrex::Real {
-#if AMREX_SPACEDIM == 2
-        return computeEquilibriumCell2D<LatticeTag>(rho, vel, n);
-#else
-        return computeEquilibriumCell3D<LatticeTag>(rho, vel, n);
-#endif
+        return computeEquilibriumCell<LatticeTag>(rho, vel, n);
     };
 
     const amrex::Box domain(amrex::IntVect(0), amrex::IntVect(AMREX_D_DECL(3, 3, 3)));
