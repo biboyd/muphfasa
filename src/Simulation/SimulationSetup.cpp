@@ -125,6 +125,8 @@ SimulationImpl<LatticeTag, CollisionModel>::~SimulationImpl() = default;
 template <typename LatticeTag, typename CollisionModel>
 void SimulationImpl<LatticeTag, CollisionModel>::initialize()
 {
+    BL_PROFILE("SimulationImpl::initialize()");
+
     const std::string restart = m_params.restartFile();
     if (restart.empty()) {
         setInitialConditions();
@@ -220,6 +222,8 @@ void SimulationImpl<LatticeTag, CollisionModel>::advance()
 template <typename LatticeTag, typename CollisionModel>
 void SimulationImpl<LatticeTag, CollisionModel>::updateMacroscopic(int step, bool phys)
 {
+    BL_PROFILE("SimulationImpl::updateMacroscopic()");
+
     // only compute macro variables if they haven't been filled for
     // this timestep
     if (step > m_macro_update_step) {
@@ -247,6 +251,8 @@ void SimulationImpl<LatticeTag, CollisionModel>::convertMacroToPhysical()
 template <typename LatticeTag, typename CollisionModel>
 void SimulationImpl<LatticeTag, CollisionModel>::computeLatticeMacroscopic()
 {
+    BL_PROFILE("SimulationImpl::computeLatticeMacroscopic()");
+
     // the stored state is post-collision, so stream first (m_fout is scratch here).
     // This is kind of wasted computation
     streamMF<LatticeTag>(m_fin, m_fout, m_geom);
