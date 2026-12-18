@@ -244,28 +244,38 @@ struct CollideCell<TRT>
         amrex::ignore_unused(force);
         const amrex::Real wp = p.omega_plus;
         const amrex::Real wm = p.omega_minus;
+
         constexpr amrex::Real half = amrex::Real(0.5);
         amrex::constexpr_for<0, LatticeTag::Q>([&] (auto nn) {
             constexpr int n  = decltype(nn)::value;
             constexpr int nb = LatticeTag::opposite(n);
+
+            // rest population: purely even/BGK
             if constexpr (nb == n) {
-                // rest population: purely even
-                amrex::Real s = 0;
-                if constexpr (Force::kHasTerm) { s = force.template term<LatticeTag>(n, u, amrex::Real(0.0)); }
-                const amrex::Real h = f[n] - computeEquilibriumCell<LatticeTag>(rho, u, n) + half * s;
-                fout_arr(i, j, k, n) = f[n] + s - wp * h;
+                const amrex::Real feq_n = computeEquilibriumCell<LatticeTag>(rho, u, n);
+                amrex::Real fstar_n = BGK::collide(f[n], feq_n, wp);
+                if constexpr (Force::kHasTerm) {
+                    fstar_n += force.template term<LatticeTag>(n, u, wp);
+                }
+                fout_arr(i, j, k, n) = fstar_n;
+
+            // all other populations
             } else if constexpr (nb > n) {
-                const amrex::Real feq_n  = computeEquilibriumCell<LatticeTag>(rho, u, n);
-                const amrex::Real feq_nb = computeEquilibriumCell<LatticeTag>(rho, u, nb);
+                // define non_eq pops
+                amrex::Real h_n  = f[n] - computeEquilibriumCell<LatticeTag>(rho, u, n);
+                amrex::Real h_nb = f[nb] - computeEquilibriumCell<LatticeTag>(rho, u, nb);
+
+                // add forcing
                 amrex::Real s_n = 0, s_nb = 0;
                 if constexpr (Force::kHasTerm) {
                     s_n  = force.template term<LatticeTag>(n,  u, amrex::Real(0.0));
                     s_nb = force.template term<LatticeTag>(nb, u, amrex::Real(0.0));
+                    h_n  += half*s_n;
+                    h_nb  += half*s_nb;
                 }
-                const amrex::Real hp = half * (f[n] + f[nb]) - half * (feq_n + feq_nb)
-                                     + half * half * (s_n + s_nb);
-                const amrex::Real hm = half * (f[n] - f[nb]) - half * (feq_n - feq_nb)
-                                     + half * half * (s_n - s_nb);
+                // relax plus/minus
+                const amrex::Real hp = half * (h_n + h_nb);
+                const amrex::Real hm = half * (h_n - h_nb);
                 fout_arr(i, j, k, n)  = f[n]  + s_n  - wp * hp - wm * hm;
                 fout_arr(i, j, k, nb) = f[nb] + s_nb - wp * hp + wm * hm;
             }
