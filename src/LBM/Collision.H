@@ -301,10 +301,10 @@ struct CollideCell<MRT>
 
         // f is dead after this (it is a copy of the pulled populations), so h
         // takes its registers
-        amrex::GpuArray<amrex::Real, L::Q> h;
+        auto& h = const_cast<amrex::GpuArray<amrex::Real,L::Q>&>(f);
         amrex::constexpr_for<0, L::Q>([&] (auto qq) {
             constexpr int q = decltype(qq)::value;
-            h[q] = f[q] - computeEquilibriumCell<L>(rho, u, q);
+            h[q] = h[q] - computeEquilibriumCell<L>(rho, u, q);
             if constexpr (Force::kHasTerm) { h[q] += half * force.template term<L>(q, u, amrex::Real(0.0)); }
         });
 
